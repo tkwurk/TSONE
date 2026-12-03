@@ -288,3 +288,17 @@ var NotificationWorker = {
     return s;
   }
 };
+
+// Simple test function to trigger authorization
+function testPushAuthorization_() {
+  try {
+    // This will trigger the authorization prompt in Apps Script
+    var result = UrlFetchApp.fetch('https://www.google.com');
+    Logger.log('Authorization successful! Status: ' + result.getResponseCode());
+    return 'Authorization successful';
+  } catch (e) {
+    Logger.log('Authorization error: ' + e.toString());
+    return 'Error: ' + e.toString();
+  }
+}
+
