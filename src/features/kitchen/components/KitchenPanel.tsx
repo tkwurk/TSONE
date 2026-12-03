@@ -11,6 +11,8 @@ import {
   getCookingProducts,
   getCookingTodayReport,
   submitCookingBatch,
+  formatKitchenReportForWhatsApp,
+  openWhatsAppWithMessage,
   type CookRequest,
   type CookingHistoryRow,
   type CookingProduct,
@@ -387,6 +389,9 @@ export function KitchenPanel({ auth, focusRequest }: { auth: AuthContext; focusR
             <div className="actions" style={{ alignSelf: 'end' }}>
               <Button variant="ghost" onClick={() => loadReport(true)} disabled={loadingReport} title={t('kitchen.loadReport')}>
                 {loadingReport ? t('common.loading') : '↻'}
+              </Button>
+              <Button onClick={() => openWhatsAppWithMessage(formatKitchenReportForWhatsApp(report))} disabled={report.length === 0}>
+                📲 WhatsApp
               </Button>
             </div>
           </FormRow>

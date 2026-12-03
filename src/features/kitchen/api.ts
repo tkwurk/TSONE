@@ -152,3 +152,44 @@ export interface CookingAudit {
 
 export const getCookingAudit = (startDate: string, endDate: string, auth: AuthContext) =>
   api.cookingAudit<CookingAudit>(startDate, endDate, auth)
+
+// ── Kitchen Report for WhatsApp ──
+export function formatKitchenReportForWhatsApp(items: TodayReportItem[], asOf?: string): string {
+  const time = asOf || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
+  const needsRecook = items.filter((i) => i.needsRecook)
+
+  let message = `🍳 *Kitchen Report* - ${time}\n\n`
+
+  if (needsRecook.length > 0) {
+    message += `⚠️ *Items to Recook:*\n`
+    needsRecook.forEach((item) => {
+      message += `• ${item.name}: ${item.remaining}/${item.recookThreshold}\n`
+    })
+    message += `\n`
+  }
+
+  message += `📊 *Stock Status:*\n`
+  const byCategory = new Map<string, TodayReportItem[]>()
+  items.forEach((item) => {
+    const cat = item.category || 'Other'
+    if (!byCategory.has(cat)) byCategory.set(cat, [])
+    byCategory.get(cat)!.push(item)
+  })
+
+  byCategory.forEach((categoryItems, category) => {
+    message += `\n*${category}:*\n`
+    categoryItems.forEach((item) => {
+      const status = item.needsRecook ? '🔴' : item.remaining <= item.recookThreshold ? '🟡' : '🟢'
+      message += `${status} ${item.name}: Cooked ${item.cookedToday ?? 0} | Sold ${item.soldToday ?? 0} | Left ${item.remaining}\n`
+    })
+  })
+
+  return message
+}
+
+export function openWhatsAppWithMessage(message: string): void {
+  const encoded = encodeURIComponent(message)
+  const whatsappUrl = `https://wa.me/?text=${encoded}`
+  window.open(whatsappUrl, '_blank')
+}
+
