@@ -4,6 +4,7 @@ import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Panel, Stats, SubTabs, TextArea, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useKitchenRequestFeed } from '@/features/notifications'
+import { useHourlyKitchenNotification } from '../hooks/useHourlyKitchenNotification'
 import { RequestDetails } from './RequestDetails'
 import { CookingAudit } from './CookingAudit'
 import {
@@ -159,6 +160,13 @@ export function KitchenPanel({ auth, focusRequest }: { auth: AuthContext; focusR
     },
     [auth, reportDate],
   )
+
+  // Handle hourly notification - switch to today tab
+  const handleHourlyNotificationClick = useCallback(() => {
+    setTab('today')
+  }, [])
+
+  useHourlyKitchenNotification(handleHourlyNotificationClick)
 
   // ── History ──
   const [hStart, setHStart] = useState(today)
