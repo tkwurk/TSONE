@@ -79,6 +79,9 @@ export interface SalesSummary {
   totalSalesByCash: number
   totalSalesByNonCash: number
   salesByPaymentMethod: Record<string, number>
+  totalDiscounts: number
+  discountsByPaymentMethod: Record<string, number>
+  netSalesByPaymentMethod: Record<string, { gross: number; discount: number; net: number }>
   ordersCount: number
   itemsCount?: number
   totalDeposits: number

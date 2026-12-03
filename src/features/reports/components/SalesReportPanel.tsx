@@ -89,11 +89,17 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
           items={[
             { label: t('dep.totalSales'), value: fmtMoney(summary.totalSales), tone: 'ok' },
             { label: t('sales.orders'), value: fmtNum(summary.ordersCount) },
-            ...Object.entries(summary.salesByPaymentMethod || {}).map(([method, amount]) => ({
-              label: method,
-              value: fmtMoney(amount),
-            })),
+            ...Object.entries(summary.netSalesByPaymentMethod || {}).flatMap(([method, data]) => {
+              const typedData = data as { gross: number; discount: number; net: number }
+              return [
+                { label: `${method} (Gross)`, value: fmtMoney(typedData.gross) },
+                ...(typedData.discount > 0 ? [{ label: `${method} (Discount)`, value: `−${fmtMoney(typedData.discount)}`, tone: 'bad' as const }] : []),
+                { label: `${method} (Net)`, value: fmtMoney(typedData.net) },
+              ]
+            }),
             { label: t('dep.totalDeposits'), value: fmtMoney(summary.totalDeposits) },
+            ...(summary.totalDiscounts > 0 ? [{ label: 'Total Discounts', value: fmtMoney(summary.totalDiscounts), tone: 'bad' as const }] : []),
+            { label: 'Net Sales', value: fmtMoney(summary.totalSales - summary.totalDiscounts), tone: 'ok' },
             { label: t('sales.missed'), value: `${fmtNum(summary.missedOrdersCount)} · ${fmtMoney(summary.missedOrdersTotal)}`, tone: summary.missedOrdersCount ? 'bad' : undefined },
           ]}
         />

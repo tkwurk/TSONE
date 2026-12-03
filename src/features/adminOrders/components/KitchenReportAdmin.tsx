@@ -21,7 +21,7 @@ type Msg = { tone: 'info' | 'error'; text: string }
 
 /** Admin panel to adjust cooking batch entries for today and yesterday. */
 export function KitchenReportAdmin({ auth }: { auth: AuthContext }) {
-  const { t, fmtNum } = useI18n()
+  const { t } = useI18n()
   const today = localDate()
   const yesterday = addDays(today, -1)
 

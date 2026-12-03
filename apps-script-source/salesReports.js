@@ -431,7 +431,61 @@ function getSalesSummaryByDate(params) {
     } catch (missedError) {
       // Continue without missed orders data
     }
-    
+
+    // Calculate discounts by payment method from Expenses sheet
+    let totalDiscounts = 0;
+    const discountsByPaymentMethod = {};
+    try {
+      const expenseSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.EXPENSES);
+      if (expenseSheet) {
+        const dayExpenses = readRowsForDay_(expenseSheet, /date|timestamp/i, targetStartOfDay, targetEndOfDay);
+        const expenseData = [dayExpenses.headers].concat(dayExpenses.rows);
+        if (expenseData.length > 1) {
+          const expHeaders = expenseData[0];
+          const expAccountIdx = expHeaders.findIndex(h => /account/i.test(h));
+          const expAmountIdx = expHeaders.findIndex(h => /amount/i.test(h));
+          const expPaymentIdx = expHeaders.findIndex(h => /payment/i.test(h));
+          const expOutletIdx = expHeaders.findIndex(h => /outlet/i.test(h));
+          const expDateIdx = expHeaders.findIndex(h => /date|timestamp/i.test(h));
+
+          expenseData.slice(1).forEach((row) => {
+            if (expOutletIdx !== -1 && actualUserOutlet) {
+              if (String(row[expOutletIdx]).trim() !== String(actualUserOutlet).trim()) return;
+            }
+            if (expDateIdx !== -1 && row[expDateIdx]) {
+              let expDate = row[expDateIdx] instanceof Date ? row[expDateIdx] : new Date(row[expDateIdx]);
+              if (isNaN(expDate.getTime()) || expDate < targetStartOfDay || expDate > targetEndOfDay) return;
+            }
+
+            // Only count "Discount" account expenses
+            const account = row[expAccountIdx] ? String(row[expAccountIdx]).trim() : '';
+            if (account.toLowerCase() !== 'discount') return;
+
+            const amount = Number(row[expAmountIdx]) || 0;
+            const payment = row[expPaymentIdx] ? String(row[expPaymentIdx]).trim() : 'Unknown';
+
+            if (amount > 0) {
+              totalDiscounts += amount;
+              discountsByPaymentMethod[payment] = (discountsByPaymentMethod[payment] || 0) + amount;
+            }
+          });
+        }
+      }
+    } catch (expenseError) {
+      // Continue without expenses data
+    }
+
+    // Calculate net sales per payment method (after discount deduction)
+    const netSalesByPaymentMethod = {};
+    for (const [method, gross] of Object.entries(salesByPaymentMethod || {})) {
+      const discount = discountsByPaymentMethod[method] || 0;
+      netSalesByPaymentMethod[method] = {
+        gross: gross,
+        discount: discount,
+        net: gross - discount
+      };
+    }
+
     const result = {
       date: dateString,
       summary: summary,
@@ -439,6 +493,9 @@ function getSalesSummaryByDate(params) {
       totalSalesByCash: totalSalesByCash,
       totalSalesByNonCash: totalSalesByNonCash,
       salesByPaymentMethod: salesByPaymentMethod,
+      totalDiscounts: totalDiscounts,
+      discountsByPaymentMethod: discountsByPaymentMethod,
+      netSalesByPaymentMethod: netSalesByPaymentMethod,
       ordersCount: baseOrderNumbers.size,
       itemsCount: orderNumbers.size,
       totalDeposits: totalDeposits,
@@ -462,13 +519,16 @@ function emptySalesSummary(dateString) {
     totalSalesByCash: 0,
     totalSalesByNonCash: 0,
     salesByPaymentMethod: {},
+    totalDiscounts: 0,
+    discountsByPaymentMethod: {},
+    netSalesByPaymentMethod: {},
     ordersCount: 0,
     totalDeposits: 0,
     totalDepositsByQris: 0,
     missedOrdersCount: 0,
     missedOrdersTotal: 0
   };
-  
+
   return JSON.stringify(result);
 }
 
