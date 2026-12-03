@@ -128,6 +128,7 @@ var RPC_ALLOWED = {
   // kitchen tab
   getCookingProductsSecure: 1, submitCookingBatchSecure: 1, getCookRequestsSecure: 1,
   updateCookRequestStatusSecure: 1, getCookingHistorySecure: 1, getCookingTodayReportSecure: 1,
+  getKitchenBatchEntriesSecure: 1, updateKitchenBatchQtySecure: 1,
   // purchasing / receive / local
   getProductsSecure: 1, getOrderedPurchases: 1, updateReceiveQuantitySecure: 1, getExpenseAccounts: 1,
   // deposits

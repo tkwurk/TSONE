@@ -8,8 +8,9 @@ import { ChecklistDefsAdmin, ChecklistQuestionsAdmin } from './ChecklistAdmin'
 import { BomAdmin, AutomationAdmin } from './SmartPicksBomAdmin'
 import { PeopleAdmin } from './PeopleAdmin'
 import { PrintersAdmin } from './PrintersAdmin'
+import { KitchenReportAdmin } from './KitchenReportAdmin'
 
-type Tab = 'orders' | 'products' | 'checklistdefs' | 'checklistquestions' | 'smartpicks' | 'bom' | 'people' | 'printer'
+type Tab = 'orders' | 'products' | 'checklistdefs' | 'checklistquestions' | 'smartpicks' | 'bom' | 'people' | 'printer' | 'kitchen'
 
 /** Admin panel — mirrors ui_adminOrders.html's 8 sub-tabs. */
 export function AdminPanel({ auth }: { auth: AuthContext }) {
@@ -31,6 +32,7 @@ export function AdminPanel({ auth }: { auth: AuthContext }) {
           { id: 'bom', label: `🧾 ${t('adm.bom')}` },
           { id: 'people', label: `👥 ${t('adm.people')}` },
           { id: 'printer', label: `🖨️ ${t('adm.printers')}` },
+          { id: 'kitchen', label: `🍳 ${t('adm.kitchen') || 'Kitchen Report'}` },
         ]}
       />
       {tab === 'orders' && <AdminOrdersPanel auth={auth} />}
@@ -49,6 +51,7 @@ export function AdminPanel({ auth }: { auth: AuthContext }) {
       {tab === 'bom' && <BomAdmin auth={auth} />}
       {tab === 'people' && <PeopleAdmin auth={auth} />}
       {tab === 'printer' && <PrintersAdmin auth={auth} />}
+      {tab === 'kitchen' && <KitchenReportAdmin auth={auth} />}
     </div>
   )
 }

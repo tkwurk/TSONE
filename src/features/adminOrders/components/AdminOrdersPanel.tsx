@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fmtDateTime, localDate } from '@/lib/dates'
+import { addDays, fmtDateTime, localDate } from '@/lib/dates'
 import { callSecure } from '@/services/api'
 import type { AuthContext } from '@/services/api'
 import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, TextInput } from '@/components/ui'
@@ -74,6 +74,16 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
   const totalSales = visible.reduce((s, o) => s + (o.total || 0), 0)
   const dirty = Object.keys(edits).length
 
+  const isOrderDeletable = useCallback((o: AdminOrder) => {
+    const orderDate = new Date(o.timestamp)
+    const now = new Date()
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const yesterday = new Date(today)
+    yesterday.setDate(yesterday.getDate() - 1)
+    const orderDay = new Date(orderDate.getFullYear(), orderDate.getMonth(), orderDate.getDate())
+    return orderDay >= yesterday
+  }, [])
+
   const saveAll = async () => {
     const changes = Object.entries(edits).map(([row, e]) => {
       const o = orders.find((x) => x.rowIndex === Number(row))!
@@ -95,10 +105,21 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
   }
 
   const del = async (o: AdminOrder) => {
-    if (!window.confirm(`${t('adm.confirmDelete')}\n${o.orderNumber} · ${o.itemName}`)) return
-    const r = await callSecure('deleteOrderDataSecure', { rowIndex: o.rowIndex, deviceId: auth.deviceId, username: auth.username }, auth)
+    // First, attempt deletion with confirmation
+    const confirmMsg = `${t('adm.confirmDelete')}\n${o.orderNumber} · ${o.itemName}`
+    if (!window.confirm(confirmMsg)) return
+
+    const r = await callSecure<{ hadLinkedDiscount?: boolean; discountNote?: string }>(
+      'deleteOrderDataSecure',
+      { rowIndex: o.rowIndex, deviceId: auth.deviceId, username: auth.username },
+      auth,
+    )
     if (r.ok) {
-      setMsg({ tone: 'info', text: `${t('adm.deleted')} — ${o.orderNumber}` })
+      const data = r.data as { hadLinkedDiscount?: boolean; discountNote?: string }
+      const msgText = data?.hadLinkedDiscount
+        ? `${t('adm.deleted')} — ${o.orderNumber}\n⚠️ Discount linked to this order: "${data.discountNote}"\nIt will be removed when all order items are deleted.`
+        : `${t('adm.deleted')} — ${o.orderNumber}`
+      setMsg({ tone: data?.hadLinkedDiscount ? 'info' : 'info', text: msgText })
       load()
     } else setMsg({ tone: 'error', text: r.error ?? '' })
   }
@@ -121,12 +142,14 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
   return (
     <Panel title={`📋 ${t('adm.orders')}`}>
       <FormRow>
-        <Field label={t('kitchen.from')}>
-          <TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-        </Field>
-        <Field label={t('kitchen.to')}>
-          <TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        </Field>
+        <div className="actions" style={{ gap: '0.5rem' }}>
+          <Button variant="ghost" onClick={() => { const d = today(); setFrom(d); setTo(d) }} disabled={loading}>
+            {t('sales.today')}
+          </Button>
+          <Button variant="ghost" onClick={() => { const d = addDays(today(), -1); setFrom(d); setTo(d) }} disabled={loading}>
+            {t('kitchen.yesterday')}
+          </Button>
+        </div>
         <Field label={t('checkout.outlet')}>
           <Select value={outlet} onChange={(e) => setOutlet(e.target.value)}>
             <option value="">{t('common.all')}</option>
@@ -152,21 +175,44 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
         )}
       </div>
       {msg && <Notice tone={msg.tone === 'error' ? 'error' : 'info'}>{msg.text}</Notice>}
-      <Stats items={[{ label: t('sales.lines'), value: fmtNum(visible.length) }, { label: t('dep.totalSales'), value: fmtMoney(totalSales) }]} />
+      <Stats items={[{ label: t('sales.lines'), value: fmtNum(visible.length) }, { label: t('dep.totalSales'), value: fmtMoney(totalSales) }, { label: '📅 Deletion window', value: 'Today & yesterday only' }]} />
       <DataTable
         rows={visible as unknown as Record<string, unknown>[]}
         rowKey={(r) => String(r.rowIndex)}
         empty={loading ? t('common.loading') : t('sales.none')}
         columns={[
           { key: 'timestamp', label: t('kitchen.when'), render: (r) => fmtDateTime(r.timestamp) },
-          { key: 'orderNumber', label: t('orders.col.order') },
           { key: 'itemName', label: t('purch.product') },
           { key: 'qty', label: t('purch.qty'), align: 'right', render: numCell('qty') },
-          { key: 'price', label: t('purch.price'), align: 'right', render: numCell('price') },
-          { key: 'total', label: t('inv.total'), align: 'right', render: (r) => fmtMoney(Number(r.total) || 0) },
+          {
+            key: 'total',
+            label: t('inv.total'),
+            align: 'right',
+            render: (r) => {
+              const row = Number(r.rowIndex)
+              const qty = Number(edits[row]?.qty) || Number(r.qty) || 0
+              const price = Number(r.price) || 0
+              return fmtMoney(qty * price)
+            },
+          },
           { key: 'payment', label: t('checkout.payment') },
           { key: 'username', label: t('kitchen.by') },
-          { key: 'del', label: '', render: (r) => <button type="button" className="soldout-btn" onClick={() => del(r as unknown as AdminOrder)} aria-label="Delete">🗑️</button> },
+          { key: 'del', label: '', render: (r) => {
+            const order = r as unknown as AdminOrder
+            const canDelete = isOrderDeletable(order)
+            return (
+              <button
+                type="button"
+                className="soldout-btn"
+                onClick={() => del(order)}
+                disabled={!canDelete}
+                title={!canDelete ? 'Can only delete orders from today or yesterday' : 'Delete order'}
+                aria-label="Delete"
+              >
+                {canDelete ? '🗑️' : '🔒'}
+              </button>
+            )
+          } },
         ]}
       />
     </Panel>

@@ -110,15 +110,21 @@ function getDepositHistory(deviceId, username) {
 
   const headers = data[0];
   Logger.log("getDepositHistory - Headers: " + JSON.stringify(headers));
-  
+
   const outletIdx = headers.findIndex(h => /outlet/i.test(h));
   const dateIdx = headers.findIndex(h => /date|timestamp/i.test(h));
   const amountIdx = headers.findIndex(h => /amount/i.test(h));
-  const accountIdx = headers.findIndex(h => /account/i.test(h));
+  let accountIdx = headers.findIndex(h => /account/i.test(h));
   const noteIdx = headers.findIndex(h => /note/i.test(h));
   const userIdx = headers.findIndex(h => /user(name)?/i.test(h));
   const paymentMethodIdx = headers.findIndex(h => /paymentmethod|payment.?method/i.test(h));
-  
+
+  // Fallback: if Account column not found by header name, use fixed column index (C = index 2)
+  if (accountIdx < 0) {
+    accountIdx = 2; // Account is always in column C
+    Logger.log("getDepositHistory - Account column not found by header, using fixed index 2");
+  }
+
   Logger.log("getDepositHistory - Column indices: outlet=" + outletIdx + ", date=" + dateIdx + ", amount=" + amountIdx + ", account=" + accountIdx + ", note=" + noteIdx + ", user=" + userIdx);
 
   // Filter for this outlet only (if outlet column exists and user has outlet)

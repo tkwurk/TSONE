@@ -418,11 +418,12 @@ export function CheckoutPanel({ session }: { session: Session }) {
                   const price = productPrice(p)
                   const category = productCategory(p)
                   const img = productImage(p)
-                  const qty = cart.qtyOf(key)
                   const isVar = isVariableQuantityProduct(p)
                   const leftover = cart.isLeftover(key)
+                  const qtyKey = leftover ? key + '::leftover' : key
+                  const qty = cart.qtyOf(qtyKey)
                   const base = { key, name, price, category }
-                  const linePrice = cart.priceOf(key) ?? price
+                  const linePrice = cart.priceOf(qtyKey) ?? price
                   return (
                     <div
                       key={key}
@@ -477,13 +478,23 @@ export function CheckoutPanel({ session }: { session: Session }) {
                             <button
                               type="button"
                               className="qty-btn"
-                              onClick={() => cart.setQty(key, qty - 1)}
-                              disabled={qty === 0 || leftover}
+                              onClick={() => cart.setQty(qtyKey, qty - 1)}
+                              disabled={qty === 0}
                             >
                               −
                             </button>
-                            <span className="qty-val">{leftover ? 1 : qty}</span>
-                            <button type="button" className="qty-btn" onClick={() => cart.add(base)} disabled={leftover}>
+                            <span className="qty-val">{qty}</span>
+                            <button
+                              type="button"
+                              className="qty-btn"
+                              onClick={() =>
+                                cart.add(
+                                  leftover
+                                    ? { key: key + '::leftover', name, price: 0, category, isLeftover: true, originalPrice: price }
+                                    : base
+                                )
+                              }
+                            >
                               +
                             </button>
                           </div>
@@ -584,11 +595,11 @@ export function CheckoutPanel({ session }: { session: Session }) {
                       {i.isSoldOut && <span className="cart-tag cart-tag--bad">🚫 {t('cart.soldOut')}</span>}
                     </span>
                     <span className="qty">
-                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty - step).toFixed(1)))} disabled={i.isLeftover}>
+                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty - step).toFixed(1)))}>
                         −
                       </button>
                       {i.qty}
-                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty + step).toFixed(1)))} disabled={i.isLeftover}>
+                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty + step).toFixed(1)))}>
                         +
                       </button>
                     </span>

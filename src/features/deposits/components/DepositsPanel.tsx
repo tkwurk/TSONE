@@ -37,7 +37,7 @@ export function DepositsPanel({ auth }: { auth: AuthContext }) {
   const [saving, setSaving] = useState(false)
 
   const loadForm = useCallback(async () => {
-    const [accs, ms] = await Promise.all([fetchDepositAccounts(auth), fetchPaymentMethodsForModule(auth, 'deposits')])
+    const [accs, ms] = await Promise.all([fetchDepositAccounts(auth), fetchPaymentMethodsForModule(auth, 'deposit')])
     setAccounts(accs)
     setMethods(ms)
     if (accs.length && !account) setAccount(accs[0].name)
@@ -140,14 +140,23 @@ export function DepositsPanel({ auth }: { auth: AuthContext }) {
               </Select>
             </Field>
           </FormRow>
+          {account && (
+            <Notice tone="info">
+              💾 Will record: {fmtMoney(Number(amount) || 0)} → <strong>{account}</strong>{method ? ` via ${method}` : ''}
+            </Notice>
+          )}
           <h4 className="muted">💳 {t('pay.method')}</h4>
           <div className="pay__methods">
-            {methods.map((m) => (
-              <button key={m.pn || m.name} type="button" className={'pay__method' + (method === m.name ? ' pay__method--active' : '')} onClick={() => setMethod(m.name)}>
-                <span className="pay__method-icon">{paymentIcon(m.name)}</span>
-                <span>{m.name}</span>
-              </button>
-            ))}
+            {methods.length === 0 ? (
+              <p className="muted">{t('pay.noMethods') || 'No payment methods available'}</p>
+            ) : (
+              methods.map((m) => (
+                <button key={m.pn || m.name} type="button" className={'pay__method' + (method === m.name ? ' pay__method--active' : '')} onClick={() => setMethod(m.name)}>
+                  <span className="pay__method-icon">{paymentIcon(m.name)}</span>
+                  <span>{m.name}</span>
+                </button>
+              ))
+            )}
           </div>
           <Field label={t('dep.note')}>
             <TextArea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />

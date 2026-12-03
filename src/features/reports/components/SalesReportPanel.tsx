@@ -89,8 +89,10 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
           items={[
             { label: t('dep.totalSales'), value: fmtMoney(summary.totalSales), tone: 'ok' },
             { label: t('sales.orders'), value: fmtNum(summary.ordersCount) },
-            { label: t('dep.cashSales'), value: fmtMoney(summary.totalSalesByCash) },
-            { label: t('dep.nonCashSales'), value: fmtMoney(summary.totalSalesByNonCash) },
+            ...Object.entries(summary.salesByPaymentMethod || {}).map(([method, amount]) => ({
+              label: method,
+              value: fmtMoney(amount),
+            })),
             { label: t('dep.totalDeposits'), value: fmtMoney(summary.totalDeposits) },
             { label: t('sales.missed'), value: `${fmtNum(summary.missedOrdersCount)} · ${fmtMoney(summary.missedOrdersTotal)}`, tone: summary.missedOrdersCount ? 'bad' : undefined },
           ]}

@@ -243,6 +243,7 @@ export const dict: Record<Lang, Record<string, string>> = {
     'kitchen.cook': 'Cook',
     'kitchen.requests': 'Requests',
     'kitchen.today': 'Today',
+    'kitchen.yesterday': 'Yesterday',
     'kitchen.history': 'History',
     'kitchen.product': 'Product',
     'kitchen.products': 'Products',
@@ -710,6 +711,8 @@ export const dict: Record<Lang, Record<string, string>> = {
     'adm.updated': 'Updated',
     'adm.deleted': 'Deleted',
     'adm.confirmDelete': 'Delete this order line? This cannot be undone.',
+    'adm.kitchen': 'Kitchen Report',
+    'adm.kitchenBatches': 'Cooking Batches',
   },
   id: {
     'app.subtitle': 'Kasir · Backend Google Sheets',
@@ -948,6 +951,7 @@ export const dict: Record<Lang, Record<string, string>> = {
     'kitchen.cook': 'Masak',
     'kitchen.requests': 'Permintaan',
     'kitchen.today': 'Hari ini',
+    'kitchen.yesterday': 'Kemarin',
     'kitchen.history': 'Riwayat',
     'kitchen.product': 'Produk',
     'kitchen.products': 'Produk',
@@ -1415,5 +1419,7 @@ export const dict: Record<Lang, Record<string, string>> = {
     'adm.updated': 'Diperbarui',
     'adm.deleted': 'Dihapus',
     'adm.confirmDelete': 'Hapus baris pesanan ini? Tidak dapat dibatalkan.',
+    'adm.kitchen': 'Laporan Dapur',
+    'adm.kitchenBatches': 'Batch Masakan',
   },
 }

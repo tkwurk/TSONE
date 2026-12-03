@@ -122,7 +122,17 @@ function buildAutoDepositRows_(order, session, timestamp, generatedOrderNumbers)
 
   var orderPaymentLower = (order.payment || '').toLowerCase();
   if (order.payment && !isCashLikePaymentMethodName_(orderPaymentLower) && !isCheckoutOnlyPaymentMethodName_(orderPaymentLower)) {
-    pushDeposit(order.payment, Number(order.total) || 0, order.destinationAccount, order.autoDeposit);
+    // Create individual deposit row per order item instead of one aggregate.
+    // This allows individual order items to be deleted with their corresponding deposit.
+    if (order.items && Array.isArray(order.items)) {
+      order.items.forEach(function(item) {
+        var itemAmount = (Number(item.price) || 0) * (Number(item.qty) || 0);
+        pushDeposit(order.payment, itemAmount, order.destinationAccount, order.autoDeposit);
+      });
+    } else {
+      // Fallback: single deposit for entire order total (for backward compatibility)
+      pushDeposit(order.payment, Number(order.total) || 0, order.destinationAccount, order.autoDeposit);
+    }
   }
   return rows;
 }

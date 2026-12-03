@@ -372,26 +372,40 @@ function deleteOrderData(params) {
     const rowData = ordersSheet.getRange(rowIndex, 1, 1, ordersSheet.getLastColumn()).getValues()[0];
     const orderNumber = rowData[1] || ''; // Column B = Order Number
     const paymentMethod = (rowData[5] || '').toString().toLowerCase(); // Column F = Payment Method
+    const timestamp = rowData[0]; // Column A = Timestamp
 
     // Extract base order number (e.g. ORD-20250817-001 from ORD-20250817-001-002)
     const baseOrderNumber = orderNumber.toString().replace(/-\d{3}$/, '');
 
-    // Block deletion when order has linked deposit (partial-as-cash or full digital)
-    if (paymentMethod === 'partial' || (typeof isPartialPaymentLabel_ === 'function' && isPartialPaymentLabel_(paymentMethod))) {
-      throw new Error('Cannot delete items from a partial payment order. Partial payment orders have associated deposit records that cannot be partially removed.');
-    }
-    if (orderHasLinkedDeposit_(baseOrderNumber)) {
-      throw new Error('Cannot delete items from an order with linked deposit records. Remove the deposit first or delete the full order.');
+    // Check if order is from today or yesterday only (for performance and audit safety)
+    const orderDate = new Date(timestamp);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const orderDay = new Date(orderDate.getFullYear(), orderDate.getMonth(), orderDate.getDate());
+
+    if (orderDay < yesterday) {
+      throw new Error('Can only delete orders from today or yesterday. Historical orders cannot be modified.');
     }
 
-    // Block deletion of items belonging to discounted orders
+    // Block deletion when order has linked partial payment split (cannot split partial payments)
+    if (paymentMethod === 'partial' || (typeof isPartialPaymentLabel_ === 'function' && isPartialPaymentLabel_(paymentMethod))) {
+      throw new Error('Cannot delete items from a partial payment order. Partial payment orders have split payment records that cannot be partially removed.');
+    }
+
+    // Check for linked discounts - warn but allow deletion with cascade
+    let hasLinkedDiscount = false;
+    let discountNote = '';
     const expensesSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.EXPENSES);
     if (expensesSheet && baseOrderNumber) {
       const expenseData = expensesSheet.getDataRange().getValues();
       for (let e = 1; e < expenseData.length; e++) {
         const note = (expenseData[e][4] || '').toString(); // Column E = Note
         if (note.indexOf(baseOrderNumber) !== -1) {
-          throw new Error('Cannot delete items from a discounted order. Discounted orders have associated expense records that cannot be partially removed.');
+          hasLinkedDiscount = true;
+          discountNote = note;
+          break;
         }
       }
     }
@@ -399,7 +413,7 @@ function deleteOrderData(params) {
     // Delete the order row
     ordersSheet.deleteRow(rowIndex);
 
-    // Cascade delete: remove associated deposit and discount expense when all items of the order are gone
+    // Cascade delete: remove associated deposits and discount expense when all items of the order are gone
     if (baseOrderNumber) {
       try {
         // Check if any other rows with the same base order number still exist
@@ -413,9 +427,9 @@ function deleteOrderData(params) {
           }
         }
 
-        // Only clean up deposit and expense when the last item of the order is deleted
+        // Only clean up deposits and expense when the last item of the order is deleted
         if (!hasRemainingItems) {
-          // Delete matching deposit (note contains the base order number)
+          // Delete all matching deposits (note contains the base order number)
           const depositsSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.DEPOSITS);
           if (depositsSheet) {
             const depositData = depositsSheet.getDataRange().getValues();
@@ -424,21 +438,18 @@ function deleteOrderData(params) {
               if (note.indexOf(baseOrderNumber) !== -1) {
                 depositsSheet.deleteRow(d + 1);
                 Logger.log('deleteOrderData: Deleted deposit for order ' + baseOrderNumber);
-                break;
               }
             }
           }
 
           // Delete matching discount expense (note is 'Discount - <orderIds>' containing base order number)
-          const expensesSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.EXPENSES);
-          if (expensesSheet) {
+          if (hasLinkedDiscount && expensesSheet) {
             const expenseData = expensesSheet.getDataRange().getValues();
             for (let e = expenseData.length - 1; e >= 1; e--) {
               const note = (expenseData[e][4] || '').toString(); // Column E = Note
               if (note.indexOf(baseOrderNumber) !== -1) {
                 expensesSheet.deleteRow(e + 1);
                 Logger.log('deleteOrderData: Deleted discount expense for order ' + baseOrderNumber);
-                break;
               }
             }
           }
@@ -448,14 +459,16 @@ function deleteOrderData(params) {
       }
     }
 
-    Logger.log("deleteOrderData: Successfully deleted row " + rowIndex + " by admin " + params.username + 
+    Logger.log("deleteOrderData: Successfully deleted row " + rowIndex + " by admin " + params.username +
                " - Order: " + params.orderNumber);
-    
+
     return {
       success: true,
       message: 'Order deleted successfully',
       deletedRowIndex: rowIndex,
-      orderNumber: params.orderNumber
+      orderNumber: params.orderNumber,
+      hadLinkedDiscount: hasLinkedDiscount,
+      discountNote: discountNote
     };
 
   } catch (error) {
@@ -490,9 +503,11 @@ function bulkUpdateOrders(params) {
     var COL_PRICE = 5;     // E
     var COL_PAYMENT = 6;   // F
     var COL_TOTAL = 7;     // G
+    var COL_ORDER_NUMBER = 2; // B
 
     var updated = 0;
     var errors = [];
+    var depositsToUpdate = []; // Track deposit updates
 
     for (var c = 0; c < changes.length; c++) {
       var ch = changes[c];
@@ -500,8 +515,21 @@ function bulkUpdateOrders(params) {
         var row = ch.rowIndex;
         if (row < 2) continue;
 
+        var oldQty = ordersSheet.getRange(row, COL_QTY).getValue();
+        var orderNumber = ordersSheet.getRange(row, COL_ORDER_NUMBER).getValue();
+        var payment = ordersSheet.getRange(row, COL_PAYMENT).getValue();
+
         if (ch.qty !== undefined) {
           ordersSheet.getRange(row, COL_QTY).setValue(ch.qty);
+
+          // If non-cash payment, track deposit update
+          if (payment && payment.toString().toLowerCase() !== 'cash') {
+            var newAmount = (Number(ch.qty) || 0) * (Number(ch.price || ordersSheet.getRange(row, COL_PRICE).getValue()) || 0);
+            depositsToUpdate.push({
+              orderNumber: String(orderNumber || '').trim(),
+              newAmount: newAmount
+            });
+          }
         }
         if (ch.price !== undefined) {
           ordersSheet.getRange(row, COL_PRICE).setValue(ch.price);
@@ -512,6 +540,39 @@ function bulkUpdateOrders(params) {
         updated++;
       } catch (rowErr) {
         errors.push('Row ' + ch.rowIndex + ': ' + rowErr.toString());
+      }
+    }
+
+    // Update deposit amounts for non-cash orders
+    if (depositsToUpdate.length > 0) {
+      try {
+        var depositsSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.DEPOSITS);
+        if (depositsSheet) {
+          var depositData = depositsSheet.getDataRange().getValues();
+          var depositUpdates = {};
+
+          for (var d = 1; d < depositData.length; d++) {
+            var depositNote = String(depositData[d][3] || '').trim(); // Column D = Note
+
+            for (var du = 0; du < depositsToUpdate.length; du++) {
+              if (depositNote.indexOf(depositsToUpdate[du].orderNumber) >= 0) {
+                // This deposit is for an order we're updating
+                depositUpdates[d + 1] = depositsToUpdate[du].newAmount; // 1-based row
+              }
+            }
+          }
+
+          // Apply deposit updates
+          for (var rowToUpdate in depositUpdates) {
+            depositsSheet.getRange(Number(rowToUpdate), 2).setValue(depositUpdates[rowToUpdate]); // Column B = Amount
+          }
+
+          if (Object.keys(depositUpdates).length > 0) {
+            Logger.log('bulkUpdateOrders: Updated ' + Object.keys(depositUpdates).length + ' deposit amounts');
+          }
+        }
+      } catch (depositErr) {
+        Logger.log('bulkUpdateOrders: Warning - failed to update deposits: ' + depositErr.toString());
       }
     }
 
@@ -539,7 +600,7 @@ function deleteOrderDataSecure(params) {
 function bulkUpdateOrdersSecure(params) {
   const originalParams = extractOriginalParams(params);
   const result = bulkUpdateOrders(originalParams);
-  if (result && result.success && typeof CashWarehouse !== 'undefined') CashWarehouse.markForRebuild(['ORDERS']);
+  if (result && result.success && typeof CashWarehouse !== 'undefined') CashWarehouse.markForRebuild(['ORDERS', 'DEPOSITS']);
   return result;
 }
 

@@ -160,7 +160,16 @@ function parsePaymentMethodOpenDrawer(row, cols, methodName) {
 }
 
 function getDepositAccounts() {
-  return getAccountsByType('Asset');
+  // Try to get accounts with 'Deposit' type first
+  var accounts = getAccountsByType('Deposit');
+
+  // Fallback to 'Asset' type if no Deposit accounts found
+  if (!accounts || accounts.length === 0) {
+    Logger.log("No 'Deposit' type accounts found, trying 'Asset'");
+    accounts = getAccountsByType('Asset');
+  }
+
+  return accounts;
 }
 
 var ACCOUNT_TYPE_MAP_CACHE_KEY = 'account_type_map_v1';
