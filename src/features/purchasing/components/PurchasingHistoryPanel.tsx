@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats } from '@/components/ui'
+import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, TextInput } from '@/components/ui'
 import type { Column } from '@/components/ui/DataTable'
 import type { AuthContext } from '@/services/api'
 import { useI18n } from '@/i18n'
-import { addDays, fmtDateOnly, fmtDateTime, localDateTime } from '@/lib/dates'
+import { addDays, fmtDateOnly, fmtDateTime, localDate, localDateTime } from '@/lib/dates'
 import { fetchPurchaseHistory, type PurchaseHistory, type PurchaseHistoryFilters, type PurchaseHistoryGrouping, type PurchaseHistoryRow } from '../api'
+
+/** Business-timezone YYYY-MM for a purchase timestamp. */
+function purchaseMonthKey(value: unknown): string {
+  const date = value instanceof Date ? value : new Date(String(value ?? ''))
+  if (Number.isNaN(date.getTime())) return ''
+  return localDateTime(date).slice(0, 7)
+}
 
 export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; local: boolean }) {
   const { t, fmtMoney, fmtNum } = useI18n()
   const [groupBy, setGroupBy] = useState<PurchaseHistoryGrouping>('none')
+  /** Empty = all months; otherwise YYYY-MM in the business timezone. */
+  const [month, setMonth] = useState(() => localDate().slice(0, 7))
   const [draftFilters, setDraftFilters] = useState<PurchaseHistoryFilters>({})
   const [filters, setFilters] = useState<PurchaseHistoryFilters>({})
   const [revision, setRevision] = useState(0)
@@ -34,29 +43,32 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
     const activeFilters = Object.entries(filters)
       .map(([key, value]) => [key, value.trim().toLowerCase()] as const)
       .filter(([, value]) => value)
-    if (!activeFilters.length) return history
 
     const groups = history.groups.map((group) => {
-      const rows = group.rows.filter((row) => activeFilters.every(([key, query]) => {
-        const values = [String(row[key] ?? '')]
-        if (key === 'date') {
-          values.push(fmtDateTime(row.date))
-          const date = new Date(row.date)
-          if (!Number.isNaN(date.getTime())) {
-            const [day, time] = localDateTime(date).split('T')
-            const [year, month, dayOfMonth] = day.split('-')
-            values.push(day, `${dayOfMonth}/${month}/${year}`, `${month}/${dayOfMonth}/${year}`, time)
+      const rows = group.rows.filter((row) => {
+        if (month && purchaseMonthKey(row.date) !== month) return false
+        if (!activeFilters.length) return true
+        return activeFilters.every(([key, query]) => {
+          const values = [String(row[key] ?? '')]
+          if (key === 'date') {
+            values.push(fmtDateTime(row.date))
+            const date = new Date(row.date)
+            if (!Number.isNaN(date.getTime())) {
+              const [day, time] = localDateTime(date).split('T')
+              const [year, monthPart, dayOfMonth] = day.split('-')
+              values.push(day, `${dayOfMonth}/${monthPart}/${year}`, `${monthPart}/${dayOfMonth}/${year}`, time)
+            }
+          } else if (key === 'pstatus') {
+            if (row.pstatus.toUpperCase() === 'ORDERED') values.push('Ordered', 'Dipesan')
+            if (row.pstatus.toUpperCase() === 'RECEIVED') values.push('Received', 'Diterima')
+          } else if (key === 'qty' || key === 'rquantity') {
+            values.push(fmtNum(Number(row[key])))
+          } else if (key === 'price' || key === 'total') {
+            values.push(fmtMoney(Number(row[key])))
           }
-        } else if (key === 'pstatus') {
-          if (row.pstatus.toUpperCase() === 'ORDERED') values.push('Ordered', 'Dipesan')
-          if (row.pstatus.toUpperCase() === 'RECEIVED') values.push('Received', 'Diterima')
-        } else if (key === 'qty' || key === 'rquantity') {
-          values.push(fmtNum(Number(row[key])))
-        } else if (key === 'price' || key === 'total') {
-          values.push(fmtMoney(Number(row[key])))
-        }
-        return values.some((value) => value.toLowerCase().includes(query))
-      }))
+          return values.some((value) => value.toLowerCase().includes(query))
+        })
+      })
       return { ...group, rows, total: rows.reduce((sum, row) => sum + row.total, 0) }
     }).filter((group) => group.rows.length > 0)
     return {
@@ -64,7 +76,7 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
       count: groups.reduce((count, group) => count + group.rows.length, 0),
       total: groups.reduce((sum, group) => sum + group.total, 0),
     }
-  }, [history, filters, fmtMoney, fmtNum])
+  }, [history, filters, month, fmtMoney, fmtNum])
 
   const columns: Column<PurchaseHistoryRow>[] = [
     { key: 'date', label: t('kitchen.when'), sortable: true, render: (r) => fmtDateTime(r.date),
@@ -90,11 +102,20 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
   const clearFilters = () => {
     setDraftFilters({})
     setFilters({})
+    setMonth(localDate().slice(0, 7))
   }
 
   return (
     <Panel title={t('purch.history')}>
       <FormRow>
+        <Field label={t('purch.month')}>
+          <TextInput
+            type="month"
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+            aria-label={t('purch.month')}
+          />
+        </Field>
         <Field label={t('purch.groupBy')}>
           <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value as PurchaseHistoryGrouping)}>
             <option value="none">{t('purch.allPurchases')}</option>
@@ -104,6 +125,9 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
         </Field>
       </FormRow>
       <div className="actions">
+        <Button variant="ghost" onClick={() => setMonth('')} disabled={loading || !month}>
+          {t('purch.allMonths')}
+        </Button>
         <Button onClick={applyFilters} disabled={loading}>{t('purch.applyFilters')}</Button>
         <Button variant="ghost" onClick={clearFilters} disabled={loading}>{t('purch.clearFilters')}</Button>
         <Button variant="ghost" onClick={() => setRevision((n) => n + 1)} disabled={loading}>

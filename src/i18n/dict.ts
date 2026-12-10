@@ -388,6 +388,8 @@ export const dict: Record<Lang, Record<string, string>> = {
 
     'purch.product': 'Product',
     'purch.history': 'Purchasing History',
+    'purch.month': 'Month',
+    'purch.allMonths': 'All months',
     'purch.groupBy': 'Group by',
     'purch.allPurchases': 'All purchases',
     'purch.byProduct': 'Product',
@@ -1100,6 +1102,8 @@ export const dict: Record<Lang, Record<string, string>> = {
 
     'purch.product': 'Produk',
     'purch.history': 'Riwayat Pembelian',
+    'purch.month': 'Bulan',
+    'purch.allMonths': 'Semua bulan',
     'purch.groupBy': 'Kelompokkan',
     'purch.allPurchases': 'Semua pembelian',
     'purch.byProduct': 'Produk',
