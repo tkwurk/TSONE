@@ -27,9 +27,13 @@ data and investment flag are appended together.
 
 ## Purchasing history
 
-Purchasing and Local Buy include a **Purchasing History** sub-tab listing all
-purchase lines for the authenticated outlet, including ordered, received, and
-local purchases without a date limit. Column headings sort the displayed lines.
+Purchasing and Local Buy include a **Purchasing History** sub-tab listing
+purchase lines for the authenticated outlet whose **Account** is an Expense
+account (Accounts sheet TYPE = Expense, or Account name `Expense`), including
+ordered, received, and local purchases without a date limit. Investment and
+other account types are omitted. Profit & Loss treats the same Expense-account
+Purchases rows as **purchases**, plus the Expenses sheet as **expenses**:
+`profit = sales − purchases − expenses`. Column headings sort the displayed lines.
 Users can group by product (code and buy unit are kept separate) or by
 Monday-Sunday week in the Apps Script project timezone. Unfiltered group and
 overall amounts are calculated server-side.

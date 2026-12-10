@@ -148,10 +148,19 @@ function buildPnLBundle_(userOutlet, year) {
       var purchaseHeaders = purchaseData.shift();
       var purchaseCols = getTransactionColumns(purchaseHeaders, 'PURCHASES');
       var purchaseInvIdx = purchaseInvestmentColIndex_(purchaseHeaders);
+      var purchaseAccountIdx = purchaseHeaders.findIndex(function (h) {
+        return h && (/^account$/i.test(String(h).trim()) || /expense\s*account/i.test(String(h)));
+      });
+      var accountTypeMap = typeof loadAccountTypeByNameMap_ === 'function' ? loadAccountTypeByNameMap_() : {};
       purchaseData.forEach(function(row) {
         if (!pnlRowMatchesOutlet_(row, purchaseCols.outlet, userOutlet)) return;
         if (isInvestmentPurchaseRow_(row, purchaseInvIdx)) return; // capital spend, not P&L cost
         if (!row || purchaseCols.date === -1 || !row[purchaseCols.date]) return;
+        var purchaseAccount = purchaseAccountIdx >= 0 ? row[purchaseAccountIdx] : '';
+        // P&L purchases = Purchases sheet lines on Expense accounts only.
+        if (typeof isExpenseAccountForPurchasing_ === 'function') {
+          if (!isExpenseAccountForPurchasing_(purchaseAccount, accountTypeMap)) return;
+        }
         var dayKey = getDayKeyFast_(row[purchaseCols.date]);
         if (!dayKey || pnlYearFromDayKey_(dayKey) !== year) return;
         var amt = Number(row[purchaseCols.total]) || 0;

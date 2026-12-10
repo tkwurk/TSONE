@@ -236,6 +236,19 @@ function getAccountTypeForName_(accountName, typeMap) {
   return typeMap[normalizeAccountNameKey_(accountName)] || '';
 }
 
+/**
+ * Purchasing / P&L: only treat Purchases-sheet lines as expense costs when the
+ * Account name itself is "Expense" or the Accounts sheet TYPE is Expense.
+ * Investment (and other) account types are excluded.
+ */
+function isExpenseAccountForPurchasing_(accountName, typeMap) {
+  var name = String(accountName || '').trim();
+  if (!name) return false;
+  if (name.toLowerCase() === 'expense') return true;
+  var type = getAccountTypeForName_(name, typeMap);
+  return String(type || '').trim().toLowerCase() === 'expense';
+}
+
 /** Deposits to Asset accounts are cash movements, not sales payment channels. */
 function isDepositAccountExcludedFromSalesCalc_(accountName, typeMap) {
   var accountType = getAccountTypeForName_(accountName, typeMap);

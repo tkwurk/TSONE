@@ -118,11 +118,19 @@ var ReportingWorker = {
     var field = ReportingWorker._field_;
     var rows = [];
     var tz = Session.getScriptTimeZone();
+    var accountTypeMap = typeof loadAccountTypeByNameMap_ === 'function' ? loadAccountTypeByNameMap_() : {};
     table.rows.forEach(function (r, index) {
       if (String(field(r, 'Outlet') || '').trim().toLowerCase() !== outlet.toLowerCase()) return;
       var product = String(field(r, 'Product Name', 'ProductName', 'Product', 'Item', 'Name') || '');
       var purchaseId = String(field(r, 'Purchase ID', 'PurchaseID', 'ID') || '');
       if (!product && !purchaseId) return;
+      var accountName = String(field(r, 'Account', 'Expense Account') || '');
+      // History is expense/purchasing costs only (Accounts TYPE = Expense, or Account name "Expense").
+      if (typeof isExpenseAccountForPurchasing_ === 'function') {
+        if (!isExpenseAccountForPurchasing_(accountName, accountTypeMap)) return;
+      } else if (accountName.trim().toLowerCase() !== 'expense') {
+        return;
+      }
       var rawDate = field(r, 'Timestamp', 'Date');
       var date = parseSheetDate_(rawDate);
       var day = date ? Utilities.formatDate(date, tz, 'yyyy-MM-dd') : '';
@@ -148,7 +156,7 @@ var ReportingWorker = {
         unit: String(field(r, 'Buy Unit', 'BuyUnit', 'Unit') || ''),
         price: Number(field(r, 'Price', 'Unit Price', 'Buy Price')) || 0,
         total: Number(field(r, 'Total', 'Amount')) || 0,
-        account: String(field(r, 'Account', 'Expense Account') || ''),
+        account: accountName,
         payment: String(payment || ''),
         username: String(field(r, 'Username', 'User')) || '',
         pstatus: String(field(r, 'PSTATUS', 'Status') || ''),

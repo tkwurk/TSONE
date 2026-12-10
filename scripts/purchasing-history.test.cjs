@@ -80,6 +80,22 @@ function backend(rows, options = {}) {
       }
     },
   }
+  // Default: treat common purchasing accounts as Expense type (Accounts sheet).
+  context.loadAccountTypeByNameMap_ = () => options.accountTypes || {
+    ingredients: 'Expense',
+    expense: 'Expense',
+    investment: 'Investment',
+  }
+  context.getAccountTypeForName_ = (name, map) => {
+    const m = map || context.loadAccountTypeByNameMap_()
+    return m[String(name || '').trim().toLowerCase()] || ''
+  }
+  context.isExpenseAccountForPurchasing_ = (accountName, typeMap) => {
+    const name = String(accountName || '').trim()
+    if (!name) return false
+    if (name.toLowerCase() === 'expense') return true
+    return String(context.getAccountTypeForName_(name, typeMap) || '').trim().toLowerCase() === 'expense'
+  }
   function request(payload = {}, auth = { username: 'operator', deviceId: 'test-device', outlet: 'Forged' }) {
     return context.doPost({ postData: { contents: JSON.stringify({
       eventType: 'purchase.history.requested', payload: { ...payload, _authContext: auth },
@@ -238,4 +254,17 @@ test('rejects missing outlet and invalid grouping without reading purchases', ()
 test('missing sheet and database failures surface errors, not empty success', () => {
   assert.match(backend([], { missing: true }).request().error, /missing or has no headers/)
   assert.match(backend([], { readError: true }).request().error, /Database unavailable/)
+})
+
+test('history only includes Expense-type accounts (or Account name Expense)', () => {
+  const app = backend([
+    row({ Account: 'Ingredients', Total: 200 }),
+    row({ Account: 'Investment', Total: 500, 'Product Name': 'Capex', 'Product Code': 'CAP' }),
+    row({ Account: 'Expense', Total: 75, 'Product Name': 'Misc', 'Product Code': '' }),
+    row({ Account: 'Unknown', Total: 10, 'Product Name': 'Skip', 'Product Code': 'X' }),
+  ])
+  const result = data(app.request())
+  assert.equal(result.count, 2)
+  assert.equal(result.total, 275)
+  assert.deepEqual(result.groups[0].rows.map((r) => r.account).sort(), ['Expense', 'Ingredients'])
 })

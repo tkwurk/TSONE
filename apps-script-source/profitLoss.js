@@ -200,12 +200,20 @@ function getWeeklyBreakdown(deviceId, username, year, month) {
       var totalIdx = purchaseCols.total;
       var outletIdx = purchaseCols.outlet;
       var purchaseInvIdx = purchaseInvestmentColIndex_(purchaseHeaders);
+      var purchaseAccountIdx = purchaseHeaders.findIndex(function (h) {
+        return h && (/^account$/i.test(String(h).trim()) || /expense\s*account/i.test(String(h)));
+      });
+      var accountTypeMap = typeof loadAccountTypeByNameMap_ === 'function' ? loadAccountTypeByNameMap_() : {};
       
       purchaseData.forEach(function(row) {
         // Filter by outlet only if user has one set
         if (outletIdx !== -1 && userOutlet && row[outletIdx] !== userOutlet) return;
         if (isInvestmentPurchaseRow_(row, purchaseInvIdx)) return; // capital spend, not P&L cost
         if (!row || !row[dateIdx]) return;
+        var purchaseAccount = purchaseAccountIdx >= 0 ? row[purchaseAccountIdx] : '';
+        if (typeof isExpenseAccountForPurchasing_ === 'function') {
+          if (!isExpenseAccountForPurchasing_(purchaseAccount, accountTypeMap)) return;
+        }
         
         var transactionDate = parseTransactionDate(row[dateIdx]);
         if (!transactionDate) return;
