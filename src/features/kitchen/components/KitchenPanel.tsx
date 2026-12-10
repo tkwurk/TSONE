@@ -33,7 +33,7 @@ const CACHE_MS = 30_000
  * today's cooked-vs-sold report, and cooking history.
  */
 export function KitchenPanel({ auth, focusRequest }: { auth: AuthContext; focusRequest?: { id: string; seq: number } | null }) {
-  const { t, fmtNum } = useI18n()
+  const { t, fmtNum, lang } = useI18n()
   const [tab, setTab] = useState<Tab>('cook')
   const [msg, setMsg] = useState<Msg | null>(null)
 
@@ -398,7 +398,10 @@ export function KitchenPanel({ auth, focusRequest }: { auth: AuthContext; focusR
               <Button variant="ghost" onClick={() => loadReport(true)} disabled={loadingReport} title={t('kitchen.loadReport')}>
                 {loadingReport ? t('common.loading') : '↻'}
               </Button>
-              <Button onClick={() => openWhatsAppWithMessage(formatKitchenReportForWhatsApp(report))} disabled={report.length === 0}>
+              <Button
+                onClick={() => openWhatsAppWithMessage(formatKitchenReportForWhatsApp(report, t, lang))}
+                disabled={report.length === 0}
+              >
                 📲 WhatsApp
               </Button>
             </div>

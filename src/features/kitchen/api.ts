@@ -154,33 +154,51 @@ export const getCookingAudit = (startDate: string, endDate: string, auth: AuthCo
   api.cookingAudit<CookingAudit>(startDate, endDate, auth)
 
 // ── Kitchen Report for WhatsApp ──
-export function formatKitchenReportForWhatsApp(items: TodayReportItem[], asOf?: string): string {
-  const time = asOf || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
+/** Labels follow the active app language (EN / ID). */
+export function formatKitchenReportForWhatsApp(
+  items: TodayReportItem[],
+  t: (key: string) => string,
+  lang: 'en' | 'id' = 'id',
+  asOf?: string,
+): string {
+  const locale = lang === 'id' ? 'id-ID' : 'en-US'
+  const time =
+    asOf ||
+    new Date().toLocaleTimeString(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: lang === 'en',
+      timeZone: 'Asia/Jakarta',
+    })
   const needsRecook = items.filter((i) => i.needsRecook)
 
-  let message = `🍳 *Kitchen Report* - ${time}\n\n`
+  let message = `🍳 *${t('kitchen.wa.title')}* - ${time}\n\n`
 
   if (needsRecook.length > 0) {
-    message += `⚠️ *Items to Recook:*\n`
+    message += `⚠️ *${t('kitchen.wa.recook')}:*\n`
     needsRecook.forEach((item) => {
       message += `• ${item.name}: ${item.remaining}/${item.recookThreshold}\n`
     })
     message += `\n`
   }
 
-  message += `📊 *Stock Status:*\n`
+  message += `📊 *${t('kitchen.wa.stock')}:*\n`
   const byCategory = new Map<string, TodayReportItem[]>()
   items.forEach((item) => {
-    const cat = item.category || 'Other'
+    const cat = item.category || t('kitchen.wa.other')
     if (!byCategory.has(cat)) byCategory.set(cat, [])
     byCategory.get(cat)!.push(item)
   })
+
+  const cookedLabel = t('kitchen.cooked')
+  const soldLabel = t('kitchen.sold')
+  const leftLabel = t('kitchen.remaining')
 
   byCategory.forEach((categoryItems, category) => {
     message += `\n*${category}:*\n`
     categoryItems.forEach((item) => {
       const status = item.needsRecook ? '🔴' : item.remaining <= item.recookThreshold ? '🟡' : '🟢'
-      message += `${status} ${item.name}: Cooked ${item.cookedToday ?? 0} | Sold ${item.soldToday ?? 0} | Left ${item.remaining}\n`
+      message += `${status} ${item.name}: ${cookedLabel} ${item.cookedToday ?? 0} | ${soldLabel} ${item.soldToday ?? 0} | ${leftLabel} ${item.remaining}\n`
     })
   })
 
