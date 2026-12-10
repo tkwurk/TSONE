@@ -28,10 +28,10 @@ export function LoginPanel({
     <Panel title={t('login.title')}>
       {!configured && <Notice tone="warn">{t('login.setup')}</Notice>}
       <form onSubmit={submit}>
-        {outlets.length > 1 && (
+        {configured && (
           <label className="ui-field">
             {t('login.outlet')}
-            <select value={outletName} onChange={(e) => setOutletName(e.target.value)}>
+            <select value={outletName} onChange={(e) => setOutletName(e.target.value)} required>
               <option value="" disabled>
                 {t('login.chooseOutlet')}
               </option>
