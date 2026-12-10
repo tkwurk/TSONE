@@ -88,6 +88,8 @@ export const fetchStockHistoryJobInfo = (auth: AuthContext) =>
   api.stockHistoryStatus<StockHistoryJobInfo>(auth)
 export const scheduleStockHistoryJob = (hour: number, auth: AuthContext) =>
   api.scheduleStockHistory<{ message?: string }>(hour, auth)
+export const runStockHistoryJobNow = (auth: AuthContext) =>
+  api.runStockHistory<{ message?: string; date?: string; totalRows?: number }>(auth)
 
 // ---------- Cooking stock alerts (auto cook requests + push notifications) ----------
 export interface CookAlertStatus {

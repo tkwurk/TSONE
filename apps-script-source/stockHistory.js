@@ -25,11 +25,20 @@ function _stockBusinessDateKey_(date) {
 }
 
 function _stockSnapshotDateKey_(value) {
-  if (!value) return '';
-  if (value instanceof Date) return _stockBusinessDateKey_(value);
+  if (value == null || value === '') return '';
+  // Clock-trigger event objects (and any non-Date object) are never valid
+  // snapshot dates. Returning '' lets callers skip corrupted cells instead of
+  // failing the whole stockHistoryStatus / snapshot read pipeline.
+  if (typeof value === 'object' && !(value instanceof Date)) return '';
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) return '';
+    return _stockBusinessDateKey_(value);
+  }
   var dateKey = String(value).trim();
+  // Accept YYYY-MM-DD only; skip corrupted cells (e.g. stringified trigger events
+  // written before runNightlyStockHistoryJob ignored clock-trigger args).
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
-    throw new Error('Invalid Stock_History AsOfDate: ' + dateKey);
+    return '';
   }
   return dateKey;
 }
@@ -682,7 +691,16 @@ function runNightlyStockHistoryJob(businessDateStr, options) {
   options = options || {};
   ensureStockHistorySheet_();
 
+  // Time-driven triggers pass an event object as the first arg — never treat it
+  // (or any non YYYY-MM-DD string) as the business date.
   if (businessDateStr && typeof businessDateStr === 'object') {
+    businessDateStr = undefined;
+  } else if (businessDateStr != null && businessDateStr !== '') {
+    businessDateStr = String(businessDateStr).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDateStr)) {
+      businessDateStr = undefined;
+    }
+  } else {
     businessDateStr = undefined;
   }
   var businessDate = businessDateStr || (typeof getYesterdayBusinessDateStr_ === 'function'

@@ -28,6 +28,7 @@ export type ApiEventType =
   | 'stock.report.requested'
   | 'stock.history.status.requested'
   | 'stock.history.schedule.requested'
+  | 'stock.history.run.requested'
   | 'consumption.closing.requested'
   | 'consumption.recorded'
   | 'consumption.history.requested'

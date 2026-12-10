@@ -14,6 +14,7 @@ import {
   runCookAlertSweep,
   scheduleSmartPicks,
   fetchStockHistoryJobInfo,
+  runStockHistoryJobNow,
   scheduleStockHistoryJob,
   type BomSummary,
   type CookAlertStatus,
@@ -258,6 +259,19 @@ export function StockHistoryAdmin({ auth }: { auth: AuthContext }) {
     await load()
   }
 
+  const runNow = async () => {
+    setBusy(true)
+    setMsg(null)
+    const r = await runStockHistoryJobNow(auth)
+    setBusy(false)
+    if (!r.success || !r.data) {
+      setMsg({ tone: 'error', text: r.error ?? '' })
+      return
+    }
+    setMsg({ tone: 'info', text: r.data.message ?? t('adm.stockHistoryRan') })
+    await load()
+  }
+
   return (
     <Panel title={`📦 ${t('adm.stockHistory')}`}>
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
@@ -286,6 +300,9 @@ export function StockHistoryAdmin({ auth }: { auth: AuthContext }) {
         <div className="actions" style={{ alignSelf: 'end' }}>
           <Button disabled={busy} onClick={schedule}>
             {busy ? t('common.loading') : `⏰ ${t('adm.schedule')}`}
+          </Button>
+          <Button disabled={busy} onClick={runNow}>
+            {busy ? t('common.loading') : `🔄 ${t('adm.refreshNow')}`}
           </Button>
         </div>
       </FormRow>

@@ -179,6 +179,29 @@ var InventoryWorker = {
     return apiOk(scheduleNightlyStockHistoryTrigger(hour), 'STOCK_HISTORY_JOB_SCHEDULED');
   },
 
+  // Copilot: Run the stock-history batch now through yesterday (does not change the daily trigger).
+  runStockHistoryJob: function (payload, ctx) {
+    requirePermission_(payload, 'adminOrders');
+    if (typeof runNightlyStockHistoryJob !== 'function') {
+      return apiFail('Stock history run is unavailable.', 'STOCK_HISTORY_RUN_UNAVAILABLE');
+    }
+    var force = !!(payload && payload.force);
+    var outlet = payload && payload.outlet ? String(payload.outlet).trim() : '';
+    var businessDate = payload && payload.businessDate ? String(payload.businessDate).trim() : '';
+    if (businessDate && !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+      return apiFail('businessDate must be YYYY-MM-DD.', 'STOCK_HISTORY_INVALID_DATE');
+    }
+    try {
+      var result = runNightlyStockHistoryJob(businessDate || undefined, {
+        force: force,
+        outlet: outlet || undefined
+      });
+      return apiOk(result, 'STOCK_HISTORY_JOB_RAN');
+    } catch (err) {
+      return apiFail('Stock history run failed: ' + err, 'STOCK_HISTORY_RUN_FAILED');
+    }
+  },
+
   /**
    * Records a restock (purchase). `payload` is the params object the client
    * already sends to recordPurchaseSecure (purchase data + _authContext).

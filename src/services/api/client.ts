@@ -99,6 +99,8 @@ export const api = {
     callOrchestratedStep<T>('stock.history.status.requested', 'stockHistoryStatus', {}, auth),
   scheduleStockHistory: <T = unknown>(hour: number, auth?: AuthContext) =>
     callOrchestratedStep<T>('stock.history.schedule.requested', 'stockHistorySchedule', { hour }, auth),
+  runStockHistory: <T = unknown>(auth?: AuthContext) =>
+    callOrchestratedStep<T>('stock.history.run.requested', 'stockHistoryRun', {}, auth),
   consumptionClosing: <T = unknown>(auth?: AuthContext) =>
     callOrchestratedStep<T>('consumption.closing.requested', 'consumptionClosing', {}, auth),
   recordConsumption: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>

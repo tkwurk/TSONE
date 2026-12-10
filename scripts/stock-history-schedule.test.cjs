@@ -141,6 +141,26 @@ test('status reports the latest snapshot date in Stock_History, not the last job
   assert.equal(context.getNightlyStockHistoryTriggerInfo().lastBusinessDate, '2026-11-17')
 })
 
+test('status skips corrupted AsOfDate cells from clock-trigger event writes', () => {
+  const { context } = setup()
+  const triggerEventAsOf =
+    '{triggerUid=6688138365562257408, year=2026.0, month=7.0, hour=18.0, day-of-month=22.0, week-of-year=30.0, authMode=FULL, second=34.0, minute=34.0, day-of-week=3.0, timezone=UTC}'
+  context.Repo.readTable = () => ({
+    headers: ['AsOfDate', 'Outlet', 'ProductCode', 'TotalPurchased', 'TotalConsumed', 'TotalSold', 'UpdatedAt'],
+    rows: [
+      { AsOfDate: triggerEventAsOf, Outlet: 'Central', ProductCode: 'A' },
+      { AsOfDate: { triggerUid: '6688138365562257408', year: 2026 }, Outlet: 'Central', ProductCode: 'B' },
+      { AsOfDate: '2026-11-17', Outlet: 'Central', ProductCode: 'C' },
+      { AsOfDate: '2026-11-18', Outlet: 'West', ProductCode: 'D' },
+    ],
+  })
+
+  const info = context.getNightlyStockHistoryTriggerInfo()
+  assert.equal(info.lastBusinessDate, '2026-11-17')
+  const snapshot = context.readStockHistorySnapshot_('Central')
+  assert.equal(snapshot.asOfDate, '2026-11-17')
+})
+
 test('a stale sheet Date snapshot is not treated as current', () => {
   const { context } = setup()
   context.Repo.readTable = () => ({
@@ -171,6 +191,27 @@ test('time-driven trigger events use yesterday as the history target', () => {
   const result = context.runNightlyStockHistoryJob({ triggerUid: 'trigger-id' })
   assert.equal(result.date, '2026-11-18')
   assert.equal(result.results[0].asOfDate, '2026-11-18')
+})
+
+test('PWA run-now event requires adminOrders and advances history through yesterday', () => {
+  const { context, calls } = setup()
+  context.ensureStockHistorySheet_ = () => {}
+  context.getYesterdayBusinessDateStr_ = () => '2026-11-18'
+  context.getDistinctOutletsForConsumption_ = () => ['Central']
+  context.readStockHistorySnapshot_ = () => ({ asOfDate: '2026-10-30' })
+  context.advanceStockHistoryForOutlet_ = (outlet, date) => ({ outlet, asOfDate: date, rows: 3 })
+  context.formatTimestampForSheet = () => '2026-11-19 12:00:00'
+
+  const routed = context.Orchestrator.routeEvent(
+    'stock.history.run.requested',
+    { _authContext: { username: 'admin', deviceId: 'device' } },
+    { username: 'admin', outlet: 'Main', requestId: 'request' },
+  )
+  assert.equal(routed.success, true)
+  assert.equal(routed.data.steps.stockHistoryRun.success, true)
+  assert.equal(routed.data.steps.stockHistoryRun.data.date, '2026-11-18')
+  assert.equal(routed.data.steps.stockHistoryRun.data.totalRows, 3)
+  assert.equal(calls[0].permission, 'adminOrders')
 })
 
 test('stock-history status and scheduling reject unauthenticated callers', () => {
