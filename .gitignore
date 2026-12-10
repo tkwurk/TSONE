@@ -32,3 +32,10 @@ dist-ssr
 outlets.local.json
 .clasp-outlets/
 apps-script-source/.clasp.json
+
+# Local learning clones of live Apps Script (never commit)
+learning/
+
+
+.tmp-script-review/
+

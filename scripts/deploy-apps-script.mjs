@@ -69,7 +69,8 @@ function clasp(projectFile, args) {
 
 function writeProjectFile(name, scriptId) {
   mkdirSync(PROJECT_DIR, { recursive: true })
-  const file = join(PROJECT_DIR, `${name}.json`)
+  // clasp requires the project settings filename to start with a dot.
+  const file = join(PROJECT_DIR, `.${name}.json`)
   writeFileSync(
     file,
     JSON.stringify(
@@ -97,12 +98,13 @@ function deployOutlet(name, outlet, { pushOnly }) {
   if (pushOnly) return
   // No spaces: on Windows the args go through a shell.
   const description = `deploy-${new Date().toISOString()}`
+  // clasp 2.x: `deploy -i <id>` updates in place; bare `deploy` creates a new deployment.
   if (outlet.deploymentId) {
     console.log(`==> ${name}: updating Web App deployment…`)
-    process.stdout.write(clasp(project, ['update-deployment', outlet.deploymentId, '-d', description]))
+    process.stdout.write(clasp(project, ['deploy', '-i', outlet.deploymentId, '-d', description]))
   } else {
     console.log(`==> ${name}: creating Web App deployment…`)
-    const out = clasp(project, ['create-deployment', '-d', description])
+    const out = clasp(project, ['deploy', '-d', description])
     process.stdout.write(out)
     const id = out.match(/AKfy[\w-]+/)?.[0]
     if (!id) throw new Error('Could not read the new deployment ID from clasp output.')
