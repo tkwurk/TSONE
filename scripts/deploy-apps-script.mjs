@@ -4,7 +4,7 @@
  *
  * Every outlet has its own Google Sheet with its own bound Apps Script project.
  * They all run the SAME code; only the script ID / deployment ID differ. Those
- * IDs live in outlets.local.json (git-ignored, never published).
+ * IDs live in outlets.local.json (committed for the shared TS3 project).
  *
  *   npm run deploy /all          push + redeploy every outlet
  *   npm run deploy all           (same)

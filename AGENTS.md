@@ -118,9 +118,9 @@ them up in the People/roles sheet, and enforces `requirePermission_` before acti
   running the **same** `apps-script-source/` code. Outlets share no data.
 - Each script finds its sheet via its own Script Property `SPREADSHEET_ID`.
   Sheet IDs never appear in the repo or the client.
-- Script IDs + Web App deployment IDs live only in git-ignored
-  `outlets.local.json` (template: `outlets.example.json`).
-  `apps-script-source/.clasp.json` is git-ignored too. Never commit these IDs.
+- The shared TS3 script ID and Web App deployment ID are committed in
+  `outlets.local.json` and `apps-script-source/.clasp.json` so both developers
+  deploy the same project. Sheet IDs and service-account keys stay out of the repo.
 - Deploy the backend with `npm run deploy /all` (every outlet) or
   `npm run deploy TS1` (one outlet) — `scripts/deploy-apps-script.mjs` pushes
   the code and updates the existing deployment so each `/exec` URL stays fixed.
