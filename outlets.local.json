@@ -1,7 +1,15 @@
 {
   "_comment": "TS3 modern API (PWA). Legacy POS stays on script 1Vzy681… — do not overwrite it with modern.",
   "TS3": {
-    "scriptId": "1piYZVIVZG6UZ2pDOZZcCXnRZRtBCbqe32FSfbbwYLNbVuazvdqSdc1yl",
-    "deploymentId": "AKfycbzITdeNPnu1aaXxio_Y-mm17aBiC2_JGuEnUDOkgAkzXNwmC9u9u1fUa9EDS3dHi0P1ag"
+    "scriptId": "1Vzy681EZPXxBuCrTWtmsb4BeM41VIPPCwEp4xVh7ntJJ1LHDNIxumHc9",
+    "deploymentId": "AKfycbyAPA55pLBd79vwIvyjEYDCCbMvTxvCTtlitYrMp3bEn3T-w2f2MIsjfTKml4DRyy3MOw"
+  },
+  "TS4": {
+    "scriptId": "187FgAgedyM64Kgj-Zr5SQA4-ah0UGOT5znsbc0MZ_Hefw9Dp5EEWlHpz",
+    "deploymentId": "AKfycbymdyRHuzz0qOo652p6WD6JhI2DWRf86g77Uolhelzu32QyQYZdPRmpYQAMhtpFNnog"
+  },
+  "TS5": {
+    "scriptId": "1mgh2CK2oHlWb14SEiUHWZ8RvAbdbSfLZJcFPq4Q5xQmLZKJ1WkF9UY8R",
+    "deploymentId": "AKfycbzmIyqb7GNdlyYryX09vwFit44GPboNW0xsASFF_bYvhJWDYlQyyw1zV3UV1BgdYylK"
   }
 }
