@@ -173,7 +173,7 @@ function getOrdersForAdmin(params) {
         continue;
       }
       
-      if (isNaN(priceNum) || priceNum <= 0) {
+      if (isNaN(priceNum) || priceNum < 0) {
         Logger.log("getOrdersForAdmin: Skipping row " + i + " - invalid price: " + price);
         continue;
       }

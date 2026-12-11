@@ -371,7 +371,10 @@ export function CheckoutPanel({ session }: { session: Session }) {
                     role="tab"
                     aria-selected={active}
                     className={'supplier-tab' + (active ? ' supplier-tab--active' : '')}
-                    onClick={() => setSupplier(s.supplier)}
+                    onClick={() => {
+                      setSupplier(s.supplier)
+                      setCategory('')
+                    }}
                   >
                     <span aria-hidden="true">🏪</span> {s.supplier}
                   </button>
