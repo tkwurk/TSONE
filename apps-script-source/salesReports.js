@@ -591,15 +591,7 @@ function buildSalesByPaymentMethodBreakdown_(options) {
   var ordersAutoDepositTotals = options.ordersAutoDepositTotals || {}; // Auto-deposit methods from Orders sheet (QRIS, etc.)
   var salesByPaymentMethod = {};
 
-  Object.keys(depositsPaymentTotals).forEach(function(methodKey) {
-    var amt = depositsPaymentTotals[methodKey] || 0;
-    if (amt <= 0) return;
-    var label = typeof canonicalPaymentMethodName_ === 'function'
-      ? canonicalPaymentMethodName_(methodKey, configMap)
-      : methodKey;
-    salesByPaymentMethod[label] = (salesByPaymentMethod[label] || 0) + amt;
-  });
-
+  // Use Orders data only - don't include depositsPaymentTotals (that's secondary data for deposit tracking)
   Object.keys(ordersAutoDepositTotals).forEach(function(methodKey) {
     var amt = ordersAutoDepositTotals[methodKey] || 0;
     if (amt <= 0) return;
