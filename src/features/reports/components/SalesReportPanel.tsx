@@ -3,7 +3,7 @@ import { addDays, fmtTimeOnly, localDate } from '@/lib/dates'
 import type { AuthContext } from '@/services/api'
 import { Button, DataTable, Field, FormRow, Notice, Panel, Stats, SubTabs, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { fetchOrderLines, fetchSalesSummary, type OrderLine, type SalesSummary } from '../reportsApi'
+import { fetchOrderLines, fetchSalesSummary, formatSalesReportForWhatsApp, openWhatsAppWithMessage, type OrderLine, type SalesSummary } from '../reportsApi'
 
 type View = 'products' | 'lines'
 const today = () => localDate()
@@ -67,6 +67,12 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
 
   const shift = (days: number) => setDate(addDays(date, days))
 
+  const handleShareWhatsApp = () => {
+    if (!summary) return
+    const message = formatSalesReportForWhatsApp(date, summary, fmtMoney)
+    openWhatsAppWithMessage(message)
+  }
+
   return (
     <Panel title={`💹 ${t('nav.salesSummary')}`}>
       <FormRow>
@@ -80,6 +86,9 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
           <Button variant="ghost" onClick={load} disabled={loading}>
             {loading ? t('common.loading') : '↻'}
           </Button>
+          <Button onClick={handleShareWhatsApp} disabled={!summary}>
+            📲 WhatsApp
+          </Button>
         </div>
       </FormRow>
       {error && <Notice tone="error">{error}</Notice>}
@@ -88,23 +97,45 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
         <Stats
           items={[
             { label: t('dep.totalSales'), value: fmtMoney(summary.totalSales), tone: 'ok' },
-            { label: t('sales.orders'), value: fmtNum(summary.ordersCount) },
-            ...Object.entries(summary.netSalesByPaymentMethod || {}).flatMap(([method, data]) => {
-              const typedData = data as { gross: number; discount: number; net: number }
-              const hasDiscount = typedData.discount > 0
-              const items: { label: string; value: string; tone?: 'ok' | 'bad' }[] = []
-              if (hasDiscount) {
-                items.push({ label: `${method} (Gross)`, value: fmtMoney(typedData.gross) })
-                items.push({ label: `${method} (Discount)`, value: `−${fmtMoney(typedData.discount)}`, tone: 'bad' })
-                items.push({ label: `${method} (Net)`, value: fmtMoney(typedData.net) })
-              } else {
-                items.push({ label: method, value: fmtMoney(typedData.net) })
-              }
-              return items
-            }),
-            { label: t('dep.totalDeposits'), value: fmtMoney(summary.totalDeposits) },
-            ...(summary.totalDiscounts > 0 ? [{ label: 'Total Discounts', value: fmtMoney(summary.totalDiscounts), tone: 'bad' as const }] : []),
             ...(summary.totalDiscounts > 0 ? [{ label: 'Net Sales', value: fmtMoney(summary.totalSales - summary.totalDiscounts), tone: 'ok' as const }] : []),
+            // Net values by payment method
+            ...Object.entries(summary.netSalesByPaymentMethod || {})
+              .sort(([methodA], [methodB]) => {
+                // Sort: Cash first, then others alphabetically
+                if (methodA === 'Cash') return -1
+                if (methodB === 'Cash') return 1
+                return methodA.localeCompare(methodB)
+              })
+              .map(([method, data]) => {
+                const typedData = data as { gross: number; discount: number; net: number }
+                return { label: `${method} (Net)`, value: fmtMoney(typedData.net), tone: 'ok' as const }
+              }),
+            // Cash in hand calculation
+            {
+              label: 'Cash In Hand',
+              value: fmtMoney((summary.netSalesByPaymentMethod?.['Cash']?.net ?? 0) - (summary.cashPurchases ?? 0)),
+              tone: 'ok' as const
+            },
+            // Gross and Discount for each method
+            ...Object.entries(summary.netSalesByPaymentMethod || {})
+              .sort(([methodA], [methodB]) => {
+                if (methodA === 'Cash') return -1
+                if (methodB === 'Cash') return 1
+                return methodA.localeCompare(methodB)
+              })
+              .flatMap(([method, data]) => {
+                const typedData = data as { gross: number; discount: number; net: number }
+                const hasDiscount = typedData.discount > 0
+                const items: { label: string; value: string; tone?: 'ok' | 'bad' }[] = []
+                items.push({ label: `${method} (Gross)`, value: fmtMoney(typedData.gross) })
+                if (hasDiscount) {
+                  items.push({ label: `${method} (Discount)`, value: `−${fmtMoney(typedData.discount)}`, tone: 'bad' })
+                }
+                return items
+              }),
+            { label: 'Cash Purchases', value: fmtMoney(summary.cashPurchases ?? 0) },
+            { label: t('sales.orders'), value: fmtNum(summary.ordersCount) },
+            { label: t('dep.totalDeposits'), value: fmtMoney(summary.totalDeposits) },
             { label: t('sales.missed'), value: `${fmtNum(summary.missedOrdersCount)} · ${fmtMoney(summary.missedOrdersTotal)}`, tone: summary.missedOrdersCount ? ('bad' as const) : undefined },
           ]}
         />

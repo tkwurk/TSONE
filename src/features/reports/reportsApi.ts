@@ -82,6 +82,7 @@ export interface SalesSummary {
   totalDiscounts: number
   discountsByPaymentMethod: Record<string, number>
   netSalesByPaymentMethod: Record<string, { gross: number; discount: number; net: number }>
+  cashPurchases: number
   ordersCount: number
   itemsCount?: number
   totalDeposits: number
@@ -118,4 +119,37 @@ export async function fetchOrderLines(date: string, auth: AuthContext): Promise<
   const r = await rpc<unknown>('getOrderLinesByDate', [{ dateString: date, _authContext: auth }])
   const d = r.success ? parseMaybeJson<{ lines?: OrderLine[] }>(r.data) : null
   return d?.lines ?? []
+}
+
+// ── Sales Report for WhatsApp ──
+export function formatSalesReportForWhatsApp(
+  date: string,
+  summary: SalesSummary,
+  fmtMoney: (amount: number) => string,
+): string {
+  let message = `📊 *Sales Report - ${date}*\n\n`
+  message += `💰 Total Sales: ${fmtMoney(summary.totalSales)}\n`
+  message += `📉 Net Sales: ${fmtMoney(summary.totalSales - summary.totalDiscounts)}\n\n`
+
+  // Net values by payment method
+  Object.entries(summary.netSalesByPaymentMethod || {})
+    .sort(([methodA], [methodB]) => {
+      if (methodA === 'Cash') return -1
+      if (methodB === 'Cash') return 1
+      return methodA.localeCompare(methodB)
+    })
+    .forEach(([method, data]) => {
+      message += `${method} (Net): ${fmtMoney(data.net)}\n`
+    })
+
+  message += `\n📦 Orders: ${summary.ordersCount}\n`
+  message += `🏦 Deposits: ${fmtMoney(summary.totalDeposits)}`
+
+  return message
+}
+
+export function openWhatsAppWithMessage(message: string): void {
+  const encoded = encodeURIComponent(message)
+  const whatsappUrl = `https://wa.me/?text=${encoded}`
+  window.open(whatsappUrl, '_blank')
 }

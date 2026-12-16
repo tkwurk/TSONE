@@ -497,6 +497,42 @@ function getSalesSummaryByDate(params) {
       };
     }
 
+    // Get cash purchases for the same date
+    let cashPurchases = 0;
+    try {
+      const purchaseSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.PURCHASES);
+      if (purchaseSheet) {
+        const dayPurchases = readRowsForDay_(purchaseSheet, /date|timestamp/i, targetStartOfDay, targetEndOfDay);
+        const purchaseData = [dayPurchases.headers].concat(dayPurchases.rows);
+        if (purchaseData.length > 1) {
+          const purchHeaders = purchaseData[0];
+          const purchAmountIdx = purchHeaders.findIndex(h => /amount/i.test(h));
+          const purchPaymentIdx = purchHeaders.findIndex(h => /payment/i.test(h));
+          const purchOutletIdx = purchHeaders.findIndex(h => /outlet/i.test(h));
+
+          purchaseData.slice(1).forEach((row) => {
+            if (purchOutletIdx !== -1 && actualUserOutlet) {
+              if (typeof outletRowMatchesUser_ === 'function') {
+                if (!outletRowMatchesUser_(row[purchOutletIdx], actualUserOutlet)) return;
+              } else if (String(row[purchOutletIdx]).trim() !== String(actualUserOutlet).trim()) {
+                return;
+              }
+            }
+
+            const paymentLower = purchPaymentIdx >= 0 ? (String(row[purchPaymentIdx] || '').toLowerCase().trim()) : 'cash';
+            if (paymentLower === 'cash' || paymentLower === 'tunai') {
+              const amount = Number(row[purchAmountIdx]) || 0;
+              if (amount > 0) {
+                cashPurchases += amount;
+              }
+            }
+          });
+        }
+      }
+    } catch (purchaseError) {
+      // Continue without purchases data
+    }
+
     const result = {
       date: dateString,
       summary: summary,
@@ -507,6 +543,7 @@ function getSalesSummaryByDate(params) {
       totalDiscounts: totalDiscounts,
       discountsByPaymentMethod: discountsByPaymentMethod,
       netSalesByPaymentMethod: netSalesByPaymentMethod,
+      cashPurchases: cashPurchases,
       ordersCount: baseOrderNumbers.size,
       itemsCount: orderNumbers.size,
       totalDeposits: totalDeposits,
