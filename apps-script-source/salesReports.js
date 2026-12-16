@@ -627,7 +627,9 @@ function buildSalesByPaymentMethodBreakdown_(options) {
   var totalOrdersOther = Object.keys(ordersPaymentTotals).reduce(function(sum, key) {
     return sum + (ordersPaymentTotals[key] || 0);
   }, 0);
-  var cashResidual = Math.round((totalSales - totalOrdersOther - totalDepositsAuto - totalOrdersAutoDeposit) * 100) / 100;
+  // Use Orders data as source of truth for auto-deposit methods, not Deposits
+  var autoDepositToSubtract = totalOrdersAutoDeposit > 0 ? totalOrdersAutoDeposit : totalDepositsAuto;
+  var cashResidual = Math.round((totalSales - totalOrdersOther - autoDepositToSubtract) * 100) / 100;
   if (cashResidual !== 0) {
     salesByPaymentMethod['Cash'] = (salesByPaymentMethod['Cash'] || 0) + cashResidual;
   }
