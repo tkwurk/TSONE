@@ -203,6 +203,7 @@ function getSalesSummaryByDate(params) {
     const summary = {};
     let totalSales = 0;
     const ordersPaymentTotals = {};
+    const ordersAutoDepositTotals = {}; // Track auto-deposit methods (QRIS, etc.) from Orders sheet
     const orderNumbers = new Set();
     const baseOrderNumbers = new Set(); // Track unique base orders
     let processedRows = 0;
@@ -297,6 +298,13 @@ function getSalesSummaryByDate(params) {
           typeof paymentMethodHasAutoDeposit_ === 'function' &&
           !paymentMethodHasAutoDeposit_(payment, paymentConfigMap)) {
         ordersPaymentTotals[paymentLower] = (ordersPaymentTotals[paymentLower] || 0) + salesAmount;
+      } else if (paymentLower && paymentLower !== 'none' &&
+                 !isCashLikePaymentMethodName_(paymentLower) &&
+                 !isPartialPaymentLabel_(payment) &&
+                 typeof paymentMethodHasAutoDeposit_ === 'function' &&
+                 paymentMethodHasAutoDeposit_(payment, paymentConfigMap)) {
+        // Track auto-deposit methods (QRIS, etc.) from Orders sheet to prevent miscounting as cash
+        ordersAutoDepositTotals[paymentLower] = (ordersAutoDepositTotals[paymentLower] || 0) + salesAmount;
       }
 
       if (!summary[category]) summary[category] = {};
@@ -395,6 +403,7 @@ function getSalesSummaryByDate(params) {
       totalSales: totalSales,
       ordersPaymentTotals: ordersPaymentTotals,
       depositsPaymentTotals: depositsPaymentTotals,
+      ordersAutoDepositTotals: ordersAutoDepositTotals,
       configMap: paymentConfigMap
     });
     const salesByPaymentMethod = paymentBreakdown.salesByPaymentMethod;
@@ -579,10 +588,20 @@ function buildSalesByPaymentMethodBreakdown_(options) {
   var totalSales = Number(options.totalSales) || 0;
   var ordersPaymentTotals = options.ordersPaymentTotals || {};
   var depositsPaymentTotals = options.depositsPaymentTotals || {};
+  var ordersAutoDepositTotals = options.ordersAutoDepositTotals || {}; // Auto-deposit methods from Orders sheet (QRIS, etc.)
   var salesByPaymentMethod = {};
 
   Object.keys(depositsPaymentTotals).forEach(function(methodKey) {
     var amt = depositsPaymentTotals[methodKey] || 0;
+    if (amt <= 0) return;
+    var label = typeof canonicalPaymentMethodName_ === 'function'
+      ? canonicalPaymentMethodName_(methodKey, configMap)
+      : methodKey;
+    salesByPaymentMethod[label] = (salesByPaymentMethod[label] || 0) + amt;
+  });
+
+  Object.keys(ordersAutoDepositTotals).forEach(function(methodKey) {
+    var amt = ordersAutoDepositTotals[methodKey] || 0;
     if (amt <= 0) return;
     var label = typeof canonicalPaymentMethodName_ === 'function'
       ? canonicalPaymentMethodName_(methodKey, configMap)
@@ -602,10 +621,13 @@ function buildSalesByPaymentMethodBreakdown_(options) {
   var totalDepositsAuto = Object.keys(depositsPaymentTotals).reduce(function(sum, key) {
     return sum + (depositsPaymentTotals[key] || 0);
   }, 0);
+  var totalOrdersAutoDeposit = Object.keys(ordersAutoDepositTotals).reduce(function(sum, key) {
+    return sum + (ordersAutoDepositTotals[key] || 0);
+  }, 0);
   var totalOrdersOther = Object.keys(ordersPaymentTotals).reduce(function(sum, key) {
     return sum + (ordersPaymentTotals[key] || 0);
   }, 0);
-  var cashResidual = Math.round((totalSales - totalOrdersOther - totalDepositsAuto) * 100) / 100;
+  var cashResidual = Math.round((totalSales - totalOrdersOther - totalDepositsAuto - totalOrdersAutoDeposit) * 100) / 100;
   if (cashResidual !== 0) {
     salesByPaymentMethod['Cash'] = (salesByPaymentMethod['Cash'] || 0) + cashResidual;
   }
