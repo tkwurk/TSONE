@@ -5,7 +5,7 @@
  * Takes the per-day rows from getDailyCashSummary (cashManagement.js, newest
  * first, with running cash in hand) and adds every total the screen shows, so
  * the client only displays numbers:
- *   daily net = sales − cash expenses − cash purchases − deposits
+ *   daily net = sales − deductible expenses − cash purchases − deposits
  *   per month: summed columns, net, and cash in hand at the month's last day
  *   all time:  summed columns, net, and current cash in hand
  * Served by ReportingWorker.dailyCash (event cash.daily.requested).

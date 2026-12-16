@@ -180,7 +180,7 @@ var CashWarehouse = {
     });
     var running = 0;
     for (var i = rows.length - 1; i >= 0; i--) {
-      running += rows[i].totalSales - rows[i].deductibleExpenses - rows[i].cashPurchases - rows[i].deposits;
+      running += rows[i].totalSales - rows[i].cashExpenses - rows[i].cashPurchases - rows[i].deposits;
       rows[i].cashInHand = running;
     }
     return rows;
