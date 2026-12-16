@@ -192,10 +192,12 @@ function getSalesSummaryByDate(params) {
     if (!targetDate || isNaN(targetDate.getTime())) {
       return emptySalesSummary(fixedDateString);
     }
-    
-    // Set target date to start of day (00:00:00) for comparison
-    const targetStartOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
-    const targetEndOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
+
+    // Set target date to start of day (00:00:00) for comparison using app timezone
+    var appTz = typeof getAppTimeZone_ === 'function' ? getAppTimeZone_() : 'Asia/Jakarta';
+    var dateKey = getAppDateKey_(targetDate);
+    var targetStartOfDay = Utilities.parseDate(dateKey + ' 00:00:00', appTz, 'yyyy-MM-dd HH:mm:ss');
+    var targetEndOfDay = Utilities.parseDate(dateKey + ' 23:59:59', appTz, 'yyyy-MM-dd HH:mm:ss');
 
     const paymentConfigMap = typeof loadPaymentMethodConfigMap_ === 'function' ? loadPaymentMethodConfigMap_() : {};
     const summary = {};
@@ -762,8 +764,10 @@ function getOrderLinesByDate(params) {
       return JSON.stringify({ date: fixedDateString, lines: [], count: 0 });
     }
 
-    var targetStartOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
-    var targetEndOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
+    var appTz = typeof getAppTimeZone_ === 'function' ? getAppTimeZone_() : 'Asia/Jakarta';
+    var dateKey = getAppDateKey_(targetDate);
+    var targetStartOfDay = Utilities.parseDate(dateKey + ' 00:00:00', appTz, 'yyyy-MM-dd HH:mm:ss');
+    var targetEndOfDay = Utilities.parseDate(dateKey + ' 23:59:59', appTz, 'yyyy-MM-dd HH:mm:ss');
     var lines = [];
 
     var dayOrders = readRowsForDay_(sheet, /timestamp|date|tanggal|waktu|time/i, targetStartOfDay, targetEndOfDay);
