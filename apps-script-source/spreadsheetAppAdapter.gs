@@ -119,6 +119,30 @@ var SpreadsheetAppAdapter = {
     return { updatedRows: rows.length };
   },
 
+  /**
+   * Create a NEW, separate store (a new spreadsheet in the owner's Drive) with
+   * the given tables. Used only by outlet setup; never touches the current store.
+   * @param {string} title Spreadsheet name.
+   * @param {Array<{name: string, headers: string[], rows: Array<Array>}>} tables
+   * @return {{ id: string, url: string, tables: string[] }}
+   */
+  createStore: function (title, tables) {
+    var ss = SpreadsheetApp.create(title);
+    var defaultSheet = ss.getSheets()[0];
+    tables.forEach(function (t, i) {
+      var sheet = i === 0 ? defaultSheet.setName(t.name) : ss.insertSheet(t.name);
+      var width = t.headers.length;
+      var values = [t.headers].concat((t.rows || []).map(function (r) {
+        var row = r.slice(0, width);
+        while (row.length < width) row.push('');
+        return row;
+      }));
+      sheet.getRange(1, 1, values.length, width).setValues(values);
+      sheet.setFrozenRows(1);
+    });
+    return { id: ss.getId(), url: ss.getUrl(), tables: tables.map(function (t) { return t.name; }) };
+  },
+
   clearRange: function (range) {
     var p = this._parse(range);
     var sheet = this._sheet(p.sheet);

@@ -16,8 +16,10 @@ export async function callApi<T = unknown>(
   eventType: ApiEventType,
   payload: ApiPayload = {},
   auth?: AuthContext,
+  /** Send to this outlet's /exec URL instead of the selected outlet (outlet registry, health checks). */
+  opts: { url?: string } = {},
 ): Promise<ApiEnvelope<T>> {
-  assertApiConfig()
+  if (!opts.url) assertApiConfig()
 
   const body = {
     eventType,
@@ -28,7 +30,7 @@ export async function callApi<T = unknown>(
   const timer = setTimeout(() => controller.abort(), apiConfig.timeoutMs)
 
   try {
-    const res = await fetch(apiConfig.appsScriptUrl, {
+    const res = await fetch(opts.url || apiConfig.appsScriptUrl, {
       method: 'POST',
       // text/plain avoids a CORS preflight; the backend parses JSON either way.
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -123,6 +125,10 @@ export const api = {
     callOrchestratedStep<T>('cooking.audit.requested', 'cookingAudit', { startDate, endDate }, auth),
   cashDaily: <T = unknown>(auth?: AuthContext) =>
     callOrchestratedStep<T>('cash.daily.requested', 'cashDaily', {}, auth),
+  outletSetup: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>
+    callOrchestratedStep<T>('outlet.setup.requested', 'outletSetup', payload, auth),
+  registerOutlet: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>
+    callOrchestratedStep<T>('outlet.registered', 'outletRegister', payload, auth),
   products: <T = unknown>(payload: ApiPayload = {}, auth?: AuthContext) =>
     callApi<T>('catalog.requested', payload, auth),
   login: <T = unknown>(payload: ApiPayload) => callApi<T>('auth.login', payload),

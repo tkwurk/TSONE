@@ -67,7 +67,10 @@ var Orchestrator = {
     'push.unsubscribed': ['pushUnsubscribe'],
     'push.test.requested': ['pushTest'],
     'cooking.audit.requested': ['cookingAudit'],
-    'cash.daily.requested': ['cashDaily']
+    'cash.daily.requested': ['cashDaily'],
+    'outlet.setup.requested': ['outletSetup'],
+    'outlet.registry.requested': ['outletRegistry'],
+    'outlet.registered': ['outletRegister']
   },
 
   /** step name -> runner. Each runner returns an apiOk/apiFail-style envelope. */
@@ -93,7 +96,10 @@ var Orchestrator = {
     pushUnsubscribe: function (payload, ctx, bag) { return NotificationWorker.unsubscribe(payload, ctx); },
     pushTest: function (payload, ctx, bag) { return NotificationWorker.sendTest(payload, ctx); },
     cookingAudit: function (payload, ctx, bag) { return ReportingWorker.cookingAudit(payload, ctx); },
-    cashDaily: function (payload, ctx, bag) { return ReportingWorker.dailyCash(payload, ctx); }
+    cashDaily: function (payload, ctx, bag) { return ReportingWorker.dailyCash(payload, ctx); },
+    outletSetup: function (payload, ctx, bag) { return SetupWorker.createOutletSpreadsheet(payload, ctx); },
+    outletRegistry: function (payload, ctx, bag) { return SetupWorker.listOutlets(payload, ctx); },
+    outletRegister: function (payload, ctx, bag) { return SetupWorker.registerOutlet(payload, ctx); }
   },
 
   /** Builds the shared context from a SecurityWrapper params object. */

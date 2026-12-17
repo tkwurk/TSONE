@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { getSelectedOutlet, outlets } from '@/services/api'
+import { useEffect, useState, type FormEvent } from 'react'
+import { getSelectedOutlet, refreshOutlets, useOutlets } from '@/services/api'
 import { Button, Notice, Panel } from '@/components/ui'
 import { useI18n } from '@/i18n'
 
@@ -14,6 +14,11 @@ export function LoginPanel({
   error: string | null
 }) {
   const { t } = useI18n()
+  // Built-in outlets show at once; outlets registered by an admin are added when the registry loads.
+  const outlets = useOutlets()
+  useEffect(() => {
+    refreshOutlets()
+  }, [])
   const configured = outlets.length > 0
   const [outletName, setOutletName] = useState(() => getSelectedOutlet()?.name ?? '')
   const [username, setUsername] = useState('')

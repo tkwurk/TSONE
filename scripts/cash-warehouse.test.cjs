@@ -35,7 +35,7 @@ function makeSheets() {
     Deposits: [
       ['Timestamp', 'Amount', 'Account', 'Note', 'User', 'Outlet', 'PaymentMethod'],
       [noon('2026-11-01'), 20000, 'DANA', '', 'sup', 'TS5', 'QRIS'],
-      [noon('2026-11-02'), 40000, 'BCA', '', 'sup', 'TS5', 'Transfer'],
+      [noon('2026-11-02'), 40000, 'BCA', '', 'sup', 'TS5', 'Cash Deposit'],
     ],
   }
 }
@@ -105,7 +105,7 @@ test('appended rows: only the new rows (plus one check row) are read', () => {
   const { ctx, sheets, reads, resetReads } = setup()
   ctx.CashWarehouse.sync()
   sheets.Orders.push([noon('2026-11-03'), 'C-001', 'Ayam', 2, 30000, 'Cash', 60000, 'TS5'], [noon('2026-11-03'), 'C-002', 'Teh', 1, 15000, 'QRIS', 15000, 'TS5'])
-  sheets.Deposits.push([noon('2026-11-03'), 50000, 'BCA', '', 'sup', 'TS5', 'Transfer'])
+  sheets.Deposits.push([noon('2026-11-03'), 50000, 'BCA', '', 'sup', 'TS5', 'GoFood'])
   resetReads()
   const r = plain(ctx.CashWarehouse.sync())
   assert.equal(r.sources.ORDERS.mode, 'incremental')
@@ -167,4 +167,23 @@ test('dates are stored as text and survive a round trip; busy lock skips without
   sameAsFullScan(ctx)
   const busy = setup(makeSheets(), { busy: true })
   assert.equal(plain(busy.ctx.CashWarehouse.sync()).skipped, 'busy')
+})
+
+test('Transfer dep. counts only Cash Deposit (and legacy Bank Transfer), never online or QRIS deposits', () => {
+  const sheets = makeSheets()
+  sheets.Deposits = [
+    ['Timestamp', 'Amount', 'Account', 'Note', 'User', 'Outlet', 'PaymentMethod'],
+    [noon('2026-11-02'), 40000, 'BCA', '', 'sup', 'TS5', 'Cash Deposit'],
+    [noon('2026-11-02'), 7000, 'BCA', '', 'sup', 'TS5', 'bank transfer'], // legacy name, any case
+    [noon('2026-11-02'), 50000, 'BCA', '', 'sup', 'TS5', 'GoFood'], // online
+    [noon('2026-11-02'), 20000, 'DANA', '', 'sup', 'TS5', 'QRIS'],
+  ]
+  const { ctx } = setup(sheets)
+  ctx.CashWarehouse.sync()
+  for (const rows of [ctx.CashWarehouse.dailyRows('TS5'), ctx.getDailyCashSummary('dev', 'sup')]) {
+    const d = plain(rows).find((r) => r.date === '2026-11-02')
+    assert.equal(d.depositsTransfer, 47000)
+    assert.equal(d.depositsQris, 20000)
+    assert.equal(d.deposits, 117000) // total deposits unchanged
+  }
 })

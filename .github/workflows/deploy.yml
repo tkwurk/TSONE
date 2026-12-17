@@ -35,6 +35,9 @@ jobs:
           # (Keeps the URLs out of the repo. They still end up in the built JS that
           # browsers download — unavoidable, since the browser has to call them.)
           VITE_OUTLETS: ${{ secrets.VITE_OUTLETS }}
+          # Outlet that holds the outlet registry (OutletRegistry tab). Outlets
+          # registered there appear on the login screen without a rebuild.
+          VITE_REGISTRY_OUTLET: TS3
           # Legacy single-backend fallback, used only if VITE_OUTLETS is empty.
           VITE_APPS_SCRIPT_URL: ${{ vars.VITE_APPS_SCRIPT_URL }}
           # Push notifications (Firebase Cloud Messaging). Public web-app config, not

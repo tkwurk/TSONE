@@ -67,6 +67,7 @@ Data (Google Sheets today)            → swappable for Firestore / Postgres lat
 | Inventory Worker | Stock ledger + restock | Sales pricing, reporting |
 | Reporting Worker | Report/summary generation; derived report tables kept incrementally (`DailyCashWarehouse`, `WarehouseState` — see `cashWarehouse.js`) | Writing transactional data |
 | Shift Worker | Shift handover reports (`ShiftReports`): expected vs counted cash, kitchen confirmation | Stock, sales, pricing |
+| Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`) | Touching the current outlet's data, binding scripts or deploying |
 | Notification Worker | Push subscriptions (`PushSubscriptions`) and push delivery via FCM | Deciding business events; must never throw into the caller |
 | Reflection Agent | Validation, compliance, reconciliation | Mutating business data |
 | Error Handler | Logging, retry, alerting | Business decisions |
@@ -83,7 +84,8 @@ calls `Repo`. Known events include `checkout.completed`, `stock.updated`,
 `consumption.recorded`, `consumption.history.requested`, `shift.report.requested`, `shift.report.submitted`, `shift.history.requested`,
 `push.subscribed`, `push.unsubscribed`, `push.test.requested`,
 `cooking.audit.requested`, `cash.daily.requested`,
-`report.requested`, and `purchase.recorded`.
+`report.requested`, `purchase.recorded`, `outlet.setup.requested`,
+`outlet.registry.requested`, and `outlet.registered`.
 Keep the `// Copilot:` intent comment above each worker method.
 
 ## Shared context object
@@ -130,6 +132,15 @@ them up in the People/roles sheet, and enforces `requirePermission_` before acti
   `apiConfig.appsScriptUrl` resolves to it, and a session is only valid for
   the outlet it was created on. The URLs are visible in the built JS, which is
   expected: security comes from server-side auth + execute-as-owner.
+- **Outlet registry:** new outlets are added at runtime, not in config files.
+  The `OutletRegistry` tab on the registry outlet (`VITE_REGISTRY_OUTLET`,
+  default the first built-in outlet = TS3) lists `{ name, scriptId,
+  deploymentId, url }`. `outlet.registry.requested` is public (read before
+  sign-in); `outlet.registered` is admin-only and must be sent while signed in
+  to the registry outlet. The client merges built-in `VITE_OUTLETS` with the
+  registry (cached in localStorage); `npm run deploy` merges
+  `outlets.local.json` with it. A new outlet's first code push is
+  `npm run deploy <NAME> script=<scriptId>`, then register it in Admin ▸ New outlet.
 
 ## Dates & timezone (client rule)
 The business runs in the Apps Script project timezone (`appsscript.json`
@@ -145,7 +156,8 @@ Implemented in `apps-script-source/`: `repo.gs` (facade — workers call this),
 `spreadsheetAppAdapter.gs` (**default** adapter, Option C: execute-as-owner,
 free), plus `sheetsAdapter.gs` + `serviceAccount.gs` (Option B: service-account
 REST, available for future per-user concurrency). Workers MUST use `Repo`; only
-an adapter knows the store is Sheets. Swap stores by setting `Repo.adapter`.
+an adapter knows the store is Sheets. `Repo.createStore` creates a new, separate
+store (a new outlet's spreadsheet); only the Setup Worker uses it. Swap stores by setting `Repo.adapter`.
 Setup + migration: [apps-script-source/DATA_ACCESS_LAYER.md](apps-script-source/DATA_ACCESS_LAYER.md).
 
 ## Reference docs (read before large changes)

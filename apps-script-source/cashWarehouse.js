@@ -228,7 +228,10 @@ var CashWarehouse = {
         var acct = accountCol ? String(row[accountCol] || '').toUpperCase().trim() : '';
         var payKey = methodCol ? String(row[methodCol] || '').trim() : '';
         var isQris = payKey ? (payKey.toLowerCase() === 'qris' || payKey.toLowerCase() === 'dana') : acct === 'DANA';
-        if (isQris) dd.depositsQris += da; else dd.depositsTransfer += da;
+        if (isQris) dd.depositsQris += da;
+        // Transfer dep. = cash taken to the bank: only the 'Cash Deposit' method (formerly 'Bank Transfer').
+        var isCashDep = payKey ? /^(cash deposit|bank transfer)$/i.test(payKey) : !isQris;
+        if (isCashDep) dd.depositsTransfer += da;
         var mk = payKey || (isQris ? 'qris' : 'transfer');
         dd.depositsByMethod[mk] = (dd.depositsByMethod[mk] || 0) + da;
       }

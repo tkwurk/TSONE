@@ -48,7 +48,7 @@ const sheets = {
   Deposits: [
     ['Timestamp', 'Amount', 'Account', 'Note', 'User', 'Outlet', 'PaymentMethod'],
     [noon('2026-11-01'), 20000, 'DANA', '', 'sup', 'TS5', 'QRIS'],
-    [noon('2026-11-02'), 40000, 'BCA', '', 'sup', 'TS5', 'Transfer'],
+    [noon('2026-11-02'), 40000, 'BCA', '', 'sup', 'TS5', 'Cash Deposit'],
   ],
 }
 
@@ -79,7 +79,7 @@ test('monthly subtotals use the month-end cash in hand; all-time total uses toda
   assert.equal(r.total.net, 110000)
   assert.equal(r.total.cashInHand, 110000)
   assert.deepEqual(r.salesMethods, ['Cash', 'QRIS'])
-  assert.deepEqual(r.depositMethods, ['QRIS', 'Transfer'])
+  assert.deepEqual(r.depositMethods, ['Cash Deposit', 'QRIS'])
 })
 
 test('no data → empty report, no errors', () => {

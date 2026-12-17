@@ -62,7 +62,8 @@ var SHEETS = {
   CONSUMPTION_REPORT: "Consumption_Report",
   CONSUMPTION_REPORT_DETAIL: "Consumption_Report_Detail",
   CONSUMPTION_REPORT_BOM: "Consumption_Report_BOM",
-  STOCK_HISTORY: "Stock_History"
+  STOCK_HISTORY: "Stock_History",
+  OUTLET_REGISTRY: "OutletRegistry"
 };
 
 /**

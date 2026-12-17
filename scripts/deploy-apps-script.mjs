@@ -13,10 +13,17 @@
  *   npm run deploy TS1 --push-only   push code, skip the Web App redeploy
  *   npm run outlets:secret       print the VITE_OUTLETS value for GitHub
  *
+ *   npm run deploy AA1 script=<scriptId>   first deploy of a NEW outlet's script
+ *                                          (prints the deployment ID to register)
+ *
  * For each outlet: `clasp push --force`, then update the existing Web App
  * deployment in place (so its /exec URL never changes). If an outlet has no
  * deploymentId yet, a new deployment is created and its ID is saved back to
  * outlets.local.json.
+ *
+ * Outlets registered in the app (Admin ▸ New outlet ▸ Register) are read from
+ * the registry outlet (the first outlet in outlets.local.json, or REGISTRY_OUTLET)
+ * and deployed too — no need to add them to outlets.local.json.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -47,7 +54,8 @@ function loadOutlets() {
 
 function saveOutlets(outlets) {
   const raw = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
-  for (const [name, o] of Object.entries(outlets)) raw[name] = o
+  // Registered / one-off outlets live in the registry, not in this file.
+  for (const [name, o] of Object.entries(outlets)) if (!o.fromRegistry && !o.oneOff) raw[name] = o
   writeFileSync(CONFIG_FILE, JSON.stringify(raw, null, 2) + '\n')
 }
 
@@ -109,9 +117,35 @@ function deployOutlet(name, outlet, { pushOnly }) {
     const id = out.match(/AKfy[\w-]+/)?.[0]
     if (!id) throw new Error('Could not read the new deployment ID from clasp output.')
     outlet.deploymentId = id
-    console.log(`==> ${name}: saved deploymentId to outlets.local.json`)
+    if (!outlet.oneOff && !outlet.fromRegistry) console.log(`==> ${name}: saved deploymentId to outlets.local.json`)
   }
   console.log(`==> ${name}: ${execUrl(outlet.deploymentId)}`)
+}
+
+/** Outlets registered in the app, read from the registry outlet's public list. */
+async function fetchRegistry(local) {
+  const regName = process.env.REGISTRY_OUTLET || Object.keys(local)[0]
+  const reg = local[regName]
+  if (!reg?.deploymentId) return {}
+  try {
+    const res = await fetch(execUrl(reg.deploymentId), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ eventType: 'outlet.registry.requested', payload: {} }),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(30000),
+    })
+    const step = (await res.json())?.data?.steps?.outletRegistry
+    if (!step?.success) throw new Error(step?.error || 'no registry in the response')
+    const out = {}
+    for (const o of step.data.outlets || []) {
+      if (o.name && o.scriptId && o.deploymentId) out[o.name] = { scriptId: o.scriptId, deploymentId: o.deploymentId, fromRegistry: true }
+    }
+    return out
+  } catch (err) {
+    console.error(`(could not read the outlet registry from ${regName}: ${err.message} — using outlets.local.json only)`)
+    return {}
+  }
 }
 
 function printSecret(outlets) {
@@ -123,16 +157,26 @@ function printSecret(outlets) {
   console.log(JSON.stringify(list))
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2)
-  const outlets = loadOutlets()
+  const local = loadOutlets()
+  // Local entries win on a name clash: they are the developer's explicit config.
+  const outlets = { ...(await fetchRegistry(local)), ...local }
 
-  if (args.includes('--secret')) return printSecret(outlets)
+  if (args.includes('--secret')) return printSecret(local)
+
+  // First deploy of a new outlet: "script=<id>" (npm swallows unknown --flags).
+  const scriptArg = args.find((a) => /^(--)?script=/.test(a))?.split('=')[1] || process.env.npm_config_script
 
   const pushOnly = args.includes('--push-only')
   // Keep only the last path segment: "/all" → "all". Git Bash on Windows rewrites
   // a leading-slash argument into a path (e.g. "C:/Program Files/Git/all").
-  const targets = args.filter((a) => !a.startsWith('--')).map((a) => a.split(/[\\/]/).pop())
+  const targets = args.filter((a) => !a.startsWith('--') && !a.includes('=')).map((a) => a.split(/[\\/]/).pop())
+  if (scriptArg) {
+    if (targets.length !== 1) fail('Give exactly one outlet name with script=<id>, e.g. npm run deploy AA1 script=1AbC…')
+    if (outlets[targets[0]]) fail(`${targets[0]} is already known (scriptId ${outlets[targets[0]].scriptId}). Drop script= to update it.`)
+    outlets[targets[0]] = { scriptId: scriptArg, oneOff: true }
+  }
   if (!targets.length) {
     fail(`Say which outlet(s) to deploy: npm run deploy /all  |  npm run deploy ${Object.keys(outlets)[0] ?? 'TS1'}\nOutlets: ${Object.keys(outlets).join(', ')}`)
   }
@@ -151,10 +195,20 @@ function main() {
     }
   }
   saveOutlets(outlets)
+  for (const name of ok0(names, failed)) {
+    if (outlets[name].oneOff) {
+      console.log(`\n==> ${name} is deployed but not registered yet. In the app (signed in to ${Object.keys(local)[0]}):`)
+      console.log(`    Admin ▸ New outlet ▸ Register: script ID ${outlets[name].scriptId}, deployment ID ${outlets[name].deploymentId}`)
+    }
+  }
 
   const ok = names.filter((n) => !failed.includes(n))
   console.log(`\nDone. OK: ${ok.join(', ') || '-'}${failed.length ? `  FAILED: ${failed.join(', ')}` : ''}`)
   if (failed.length) process.exit(1)
 }
 
-main()
+function ok0(names, failed) {
+  return names.filter((n) => !failed.includes(n))
+}
+
+main().catch((err) => fail(err.message))

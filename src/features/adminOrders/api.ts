@@ -1,4 +1,4 @@
-import { api, callPositional, callSecure } from '@/services/api'
+import { api, callApi, callPositional, callSecure, registryOutlet } from '@/services/api'
 import type { AuthContext } from '@/services/api'
 
 // ---------- Products ----------
@@ -206,3 +206,59 @@ export const yn = (v: unknown) => {
   const s = String(v ?? '').trim().toUpperCase()
   return v === true || s === 'Y' || s === 'YES' || s === 'TRUE' || s === '1'
 }
+
+// ---------- New outlet setup (wizard) ----------
+export type PaymentModule = 'selling' | 'deposit' | 'purchasing' | 'localpurchasing' | 'investment'
+export type AccountType = 'Expense' | 'Deposit' | 'Investment'
+export interface OutletSetupMethod {
+  name: string
+  modules: PaymentModule[]
+  openDrawer: boolean
+  autoDeposit: boolean
+}
+export interface OutletSetupAnswers {
+  outlet: string
+  title: string
+  admin: { personId: string; displayName: string; pin: string; email: string }
+  paymentMethods: OutletSetupMethod[]
+  accounts: { name: string; type: AccountType }[]
+  attendance: boolean
+}
+export interface OutletSetupResult {
+  outlet: string
+  spreadsheetId: string
+  spreadsheetUrl: string
+  tabs: string[]
+  adminUsername: string
+}
+/** Reuse the same `requestId` when retrying, so the spreadsheet is created once. */
+export const createOutletSpreadsheet = (answers: OutletSetupAnswers, requestId: string, auth: AuthContext) =>
+  api.outletSetup<OutletSetupResult>({ ...answers, clientRequestId: requestId }, auth)
+
+// ---------- Outlet registry ----------
+export interface RegisteredOutlet {
+  name: string
+  url: string
+  scriptId: string
+  deploymentId: string
+}
+/** Outlets registered on the registry outlet (public list, includes script IDs). */
+export async function fetchRegisteredOutlets(): Promise<RegisteredOutlet[]> {
+  if (!registryOutlet) return []
+  const r = await callApi<{ steps?: Record<string, { success?: boolean; data?: { outlets?: RegisteredOutlet[] } }> }>(
+    'outlet.registry.requested',
+    {},
+    undefined,
+    { url: registryOutlet.url },
+  )
+  const step = r.success ? r.data?.steps?.outletRegistry : undefined
+  return step?.success && Array.isArray(step.data?.outlets) ? step.data.outlets : []
+}
+/** True when the deployment answers the health check (the code is pushed and the Web App is live). */
+export async function checkOutletDeployment(deploymentId: string): Promise<boolean> {
+  const r = await callApi('health', {}, undefined, { url: `https://script.google.com/macros/s/${deploymentId.trim()}/exec` })
+  return r.success === true
+}
+/** Must be sent while signed in to the registry outlet: the registry lives in its sheet. */
+export const registerOutlet = (p: { name: string; scriptId: string; deploymentId: string; active?: boolean }, auth: AuthContext) =>
+  api.registerOutlet<RegisteredOutlet & { active: boolean; updated: boolean }>(p, auth)

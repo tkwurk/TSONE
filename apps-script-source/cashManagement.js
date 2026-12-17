@@ -398,7 +398,9 @@ function getMonthlyCashSummary(deviceId, username) {
             var payKey = pmi > -1 ? (row[pmi] || '').toString().trim() : '';
             var isQris = payKey ? (payKey.toLowerCase() === 'qris' || payKey.toLowerCase() === 'dana') : acct === 'DANA';
             if (isQris) months[m].depositsQris += amt;
-            else months[m].depositsTransfer += amt;
+            // Transfer dep. = cash taken to the bank: only the 'Cash Deposit' method (formerly 'Bank Transfer').
+            var isCashDep = payKey ? /^(cash deposit|bank transfer)$/i.test(payKey) : !isQris;
+            if (isCashDep) months[m].depositsTransfer += amt;
             var methodKey = payKey || (isQris ? 'qris' : 'transfer');
             months[m].depositsByPaymentMethod[methodKey] = (months[m].depositsByPaymentMethod[methodKey] || 0) + amt;
           }
@@ -557,7 +559,9 @@ function getDailyCashSummary(deviceId, username) {
             var payKey = pmi > -1 ? (row[pmi] || '').toString().trim() : '';
             var isQris = payKey ? (payKey.toLowerCase() === 'qris' || payKey.toLowerCase() === 'dana') : acct === 'DANA';
             if (isQris) days[dk].depositsQris += amt;
-            else days[dk].depositsTransfer += amt;
+            // Transfer dep. = cash taken to the bank: only the 'Cash Deposit' method (formerly 'Bank Transfer').
+            var isCashDep = payKey ? /^(cash deposit|bank transfer)$/i.test(payKey) : !isQris;
+            if (isCashDep) days[dk].depositsTransfer += amt;
             var methodKey = payKey || (isQris ? 'qris' : 'transfer');
             days[dk].depositsByPaymentMethod[methodKey] = (days[dk].depositsByPaymentMethod[methodKey] || 0) + amt;
           }

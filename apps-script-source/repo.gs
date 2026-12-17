@@ -114,6 +114,31 @@ var Repo = {
     };
   },
 
+  /**
+   * Create a NEW, separate store (e.g. a new outlet's spreadsheet) holding the
+   * given collections. Each table's rows are objects keyed by its headers. The
+   * current store is not touched.
+   * @param {string} title Store name.
+   * @param {Array<{collection: string, headers: string[], rows: Object[]}>} tables
+   * @return {{ id: string, url: string, tables: string[] }}
+   */
+  createStore: function (title, tables) {
+    var adapter = this._adapter();
+    if (typeof adapter.createStore !== 'function') {
+      throw new Error('Repo: active adapter cannot create a new store.');
+    }
+    var self = this;
+    return adapter.createStore(title, (tables || []).map(function (t) {
+      return {
+        name: self._name(t.collection),
+        headers: t.headers.slice(),
+        rows: (t.rows || []).map(function (obj) {
+          return t.headers.map(function (h) { return obj[h] == null ? '' : obj[h]; });
+        })
+      };
+    }));
+  },
+
   /** Ensure a collection exists with the supplied header row. */
   ensureTable: function (collection, headers) {
     var adapter = this._adapter();
