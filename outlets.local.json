@@ -1,5 +1,5 @@
 {
-  "_comment": "TS3 modern API (PWA). Legacy POS stays on script 1Vzy681… — do not overwrite it with modern.",
+  "_comment": "Built-in outlets: one bound Apps Script per outlet. TS3 (script 1Vzy681…) is the live TS3 backend and the outlet registry. Its old POS HTML deployment stays pinned at @75. New outlets are registered in the app, not here.",
   "TS3": {
     "scriptId": "1Vzy681EZPXxBuCrTWtmsb4BeM41VIPPCwEp4xVh7ntJJ1LHDNIxumHc9",
     "deploymentId": "AKfycbyAPA55pLBd79vwIvyjEYDCCbMvTxvCTtlitYrMp3bEn3T-w2f2MIsjfTKml4DRyy3MOw"
