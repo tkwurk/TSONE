@@ -111,6 +111,7 @@ export function StockPanel({ auth }: { auth: AuthContext }) {
       )}
       {data && <p className="muted">{t('stock.sortHint')}</p>}
       <DataTable
+        exportName="stock"
         rows={items}
         rowKey={(r) => r.productCode}
         defaultSort={{ key: 'remaining', dir: 'asc' }}

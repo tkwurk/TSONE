@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthContext } from '@/services/api'
-import { Button, Field, FormRow, Notice, Select } from '@/components/ui'
+import { Button, CsvExportButton, Field, FormRow, Notice, Select } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fetchCashDailyReport, type CashDailyDay, type CashDailyReport } from '../api'
 import './dailyCash.css'
@@ -13,6 +13,7 @@ type Amounts = Omit<CashDailyDay, 'date' | 'month' | 'dailyNet'>
  * this view only filters, groups and formats.
  */
 export function DailyCashReport({ auth }: { auth: AuthContext }) {
+  const tableRef = useRef<HTMLDivElement>(null)
   const { t, lang, fmtNum } = useI18n()
   const [report, setReport] = useState<CashDailyReport | null>(null)
   const [loading, setLoading] = useState(false)
@@ -163,6 +164,7 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
         <Button variant="ghost" onClick={load} disabled={loading}>
           {loading ? t('common.loading') : '↻'}
         </Button>
+        <CsvExportButton target={tableRef} name="daily-cash" disabled={!report || days.length === 0} />
       </div>
       <p className="muted">{t('cashDaily.formula')}</p>
       {error && <Notice tone="error">{error}</Notice>}
@@ -170,12 +172,12 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
       {loading && !report && <p className="muted">{t('common.loading')}</p>}
 
       {report && (
-        <div className="cd-wrap">
+        <div className="cd-wrap" ref={tableRef}>
           <table className="cd-table">
             <thead>{header}</thead>
             <tbody>
               {days.length === 0 && (
-                <tr>
+                <tr data-csv-skip>
                   <td colSpan={99} className="muted">
                     {t('cashDaily.noData')}
                   </td>

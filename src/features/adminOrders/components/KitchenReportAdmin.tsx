@@ -157,6 +157,7 @@ export function KitchenReportAdmin({ auth }: { auth: AuthContext }) {
       </FormRow>
 
       <DataTable
+        exportName="cooking-batches"
         rows={visible as unknown as Record<string, unknown>[]}
         rowKey={(r) => String(r.rowIndex)}
         empty={loading ? t('common.loading') : 'No cooking batches for this date'}

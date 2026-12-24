@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { CsvExportButton } from './CsvExportButton'
 
 export interface Column<T> {
   key: string
@@ -35,6 +36,7 @@ export function DataTable<T extends Record<string, unknown>>({
   columnFilters,
   onRowClick,
   activeRowKey,
+  exportName,
 }: {
   columns: Column<T>[]
   rows: T[]
@@ -55,7 +57,10 @@ export function DataTable<T extends Record<string, unknown>>({
   onRowClick?: (row: T) => void
   /** rowKey of the row to highlight as selected. */
   activeRowKey?: string
+  /** Show a CSV export button; the name starts the file name. */
+  exportName?: string
 }) {
+  const wrapRef = useRef<HTMLDivElement>(null)
   const [sort, setSort] = useState<SortState | null>(defaultSort ?? null)
   const [query, setQuery] = useState('')
 
@@ -163,24 +168,31 @@ export function DataTable<T extends Record<string, unknown>>({
               </tr>
             ))}
             {sorted.length === 0 && (
-              <tr><td colSpan={columns.length}>{empty ?? '—'}</td></tr>
+              <tr data-csv-skip><td colSpan={columns.length}>{empty ?? '—'}</td></tr>
             )}
           </tbody>
         </table>
       </div>
     )
 
-  if (!filterable) return table
+  if (!filterable && !exportName) return table
 
   return (
-    <div>
-      <input
-        className="table-filter"
-        type="search"
-        value={query}
-        placeholder={filterPlaceholder ?? 'Filter…'}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+    <div ref={wrapRef}>
+      {(filterable || exportName) && (
+        <div className="table-toolbar">
+          {filterable && (
+            <input
+              className="table-filter"
+              type="search"
+              value={query}
+              placeholder={filterPlaceholder ?? 'Filter…'}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
+          {exportName && <CsvExportButton target={wrapRef} name={exportName} disabled={sorted.length === 0} />}
+        </div>
+      )}
       {table}
     </div>
   )

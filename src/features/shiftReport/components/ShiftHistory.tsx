@@ -161,6 +161,7 @@ export function ShiftHistory({ auth }: { auth: AuthContext }) {
       />
       <p className="muted">{t('shift.historyHint')}</p>
       <DataTable<Row>
+        exportName="shift-history"
         columns={columns}
         rows={visible}
         rowKey={(r) => r.reportId}

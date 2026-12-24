@@ -150,6 +150,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
           </div>
           <Stats items={[{ label: t('inv.total'), value: fmtMoney(grandTotal) }, { label: t('inv.count'), value: fmtNum(txs.length) }]} />
           <DataTable
+            exportName="investments-grouped"
             rows={grouped.map(([k, v]) => ({ k, v }))}
             rowKey={(r) => String(r.k)}
             empty={t('inv.none')}
@@ -160,6 +161,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
           />
           <h4 className="muted">{t('inv.transactions')}</h4>
           <DataTable
+            exportName="investments"
             rows={txs as unknown as Record<string, unknown>[]}
             rowKey={(_, i) => String(i)}
             empty={t('inv.none')}

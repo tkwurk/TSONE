@@ -85,6 +85,7 @@ export function PnlPanel({ auth }: { auth: AuthContext }) {
 
       {view === 'monthly' && (
         <DataTable
+          exportName="profit-loss-monthly"
           rows={monthly as unknown as Record<string, unknown>[]}
           rowKey={(r, i) => String(r.label ?? i)}
           empty={loading ? t('common.loading') : t('pnl.none')}
@@ -99,6 +100,7 @@ export function PnlPanel({ auth }: { auth: AuthContext }) {
       )}
       {view === 'daily' && (
         <DataTable
+          exportName="profit-loss-daily"
           rows={[...(bundle?.daily ?? [])].reverse() as unknown as Record<string, unknown>[]}
           rowKey={(r, i) => String(r.date ?? i)}
           empty={loading ? t('common.loading') : t('pnl.none')}
@@ -113,6 +115,7 @@ export function PnlPanel({ auth }: { auth: AuthContext }) {
       )}
       {view === 'category' && (
         <DataTable
+          exportName="profit-loss-category"
           rows={(bundle?.category?.categories ?? []) as unknown as Record<string, unknown>[]}
           rowKey={(r) => String(r.category)}
           empty={loading ? t('common.loading') : t('pnl.none')}

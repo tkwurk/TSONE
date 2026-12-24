@@ -163,6 +163,7 @@ export function AttendancePanel({ auth }: { auth: AuthContext }) {
       )}
       {tab === 'day' && (
         <DataTable
+          exportName="attendance-day"
           rows={rows as unknown as Record<string, unknown>[]}
           rowKey={(r) => String(r.employee_id)}
           empty={loading ? t('common.loading') : t('att.none')}
@@ -191,6 +192,7 @@ export function AttendancePanel({ auth }: { auth: AuthContext }) {
             </div>
           </FormRow>
           <DataTable
+            exportName="attendance-summary"
             rows={summary as unknown as Record<string, unknown>[]}
             rowKey={(r, i) => `${r.employee_id}-${r.date}-${i}`}
             empty={t('att.none')}

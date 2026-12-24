@@ -233,6 +233,7 @@ export function ConsumptionPanel({ auth }: { auth: AuthContext }) {
             </div>
           </FormRow>
           <DataTable
+            exportName="consumption-stock"
             rows={kfVisible as unknown as Record<string, unknown>[]}
             rowKey={(r) => String(r.productCode)}
             defaultSort={{ key: 'remaining', dir: 'asc' }}
@@ -276,6 +277,7 @@ export function ConsumptionPanel({ auth }: { auth: AuthContext }) {
             <>
               <h4 className="muted">📝 {t('cons.recordedToday')}</h4>
               <DataTable
+                exportName="consumption-summary"
                 rows={summary.items as Record<string, unknown>[]}
                 rowKey={(r, i) => `${r.productCode ?? i}`}
                 columns={[
@@ -313,6 +315,7 @@ export function ConsumptionPanel({ auth }: { auth: AuthContext }) {
               </FormRow>
               {historyError && <Notice tone="error">{historyError}</Notice>}
               <DataTable
+                exportName="consumption-history"
                 rows={historyRows}
                 rowKey={(row) => `${row.date}|${row.productCode}`}
                 empty={historyLoading ? t('common.loading') : t('cons.noHistory')}

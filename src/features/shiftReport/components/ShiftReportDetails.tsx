@@ -72,6 +72,7 @@ export function ShiftReportDetails({
         <>
           {!report.kitchenMismatches.length && <p className="muted">{t('shift.kitchenAllCorrect')}</p>}
           <DataTable<KitchenRow>
+            exportName="shift-kitchen-count"
             columns={[
               { key: 'name', label: t('shift.item') },
               { key: 'system', label: t('shift.system'), align: 'right', render: (m) => fmtNum(m.system) },

@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addDays, fmtTimeOnly, localDate } from '@/lib/dates'
 import type { AuthContext } from '@/services/api'
-import { Button, DataTable, Field, FormRow, Notice, Panel, Stats, SubTabs, TextInput } from '@/components/ui'
+import { Button, CsvExportButton, DataTable, Field, FormRow, Notice, Panel, Stats, SubTabs, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fetchOrderLines, fetchSalesSummary, formatSalesReportForWhatsApp, openWhatsAppWithMessage, type OrderLine, type SalesSummary } from '../reportsApi'
 
@@ -11,6 +11,7 @@ const today = () => localDate()
 /** Daily sales — mirrors ui_showSalesSummary.html / ui_index.html (getSalesSummaryByDate + getOrderLinesByDate). */
 export function SalesReportPanel({ auth }: { auth: AuthContext }) {
   const { t, fmtMoney, fmtNum } = useI18n()
+  const productsRef = useRef<HTMLDivElement>(null)
   const [date, setDate] = useState(today)
   const [view, setView] = useState<View>('products')
   const [summary, setSummary] = useState<SalesSummary | null>(null)
@@ -151,14 +152,17 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
       />
 
       {view === 'products' && (
-        <div>
-          <input
-            className="table-filter"
-            type="search"
-            value={productSearch}
-            placeholder={t('sales.filter')}
-            onChange={(e) => setProductSearch(e.target.value)}
-          />
+        <div ref={productsRef}>
+          <div className="table-toolbar">
+            <input
+              className="table-filter"
+              type="search"
+              value={productSearch}
+              placeholder={t('sales.filter')}
+              onChange={(e) => setProductSearch(e.target.value)}
+            />
+            <CsvExportButton target={productsRef} name="sales-products" disabled={categoryGroups.length === 0} />
+          </div>
           {categoryGroups.length === 0 ? (
             <p className="muted">{loading ? t('common.loading') : t('sales.none')}</p>
           ) : (
@@ -175,7 +179,7 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
                   {categoryGroups.map((group) => (
                     <Fragment key={group.category}>
                       <tr>
-                        <td colSpan={3} className="table-group-header">
+                        <td colSpan={3} className="table-group-header" data-csv={group.category}>
                           {group.category}
                           <span className="table-group-sub"> — {fmtMoney(group.total)} · {fmtNum(group.qty)}</span>
                         </td>
@@ -197,6 +201,7 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
       )}
       {view === 'lines' && (
         <DataTable
+          exportName="sales-lines"
           rows={lines as unknown as Record<string, unknown>[]}
           rowKey={(_, i) => String(i)}
           empty={loading ? t('common.loading') : t('sales.none')}

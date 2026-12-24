@@ -417,6 +417,7 @@ export function KitchenPanel({ auth, focusRequest }: { auth: AuthContext; focusR
             />
           )}
           <DataTable
+            exportName="kitchen-today"
             rows={report as unknown as Record<string, unknown>[]}
             rowKey={(r) => String(r.productCode ?? r.name)}
             empty={loadingReport ? t('common.loading') : t('kitchen.noReport')}
@@ -477,6 +478,7 @@ export function KitchenPanel({ auth, focusRequest }: { auth: AuthContext; focusR
           </label>
           {hGroup ? (
             <DataTable
+              exportName="kitchen-history"
               rows={grouped as unknown as Record<string, unknown>[]}
               rowKey={(r, i) => `${r.day}-${r.productName}-${i}`}
               empty={loadingHist ? t('common.loading') : t('kitchen.noHistory')}

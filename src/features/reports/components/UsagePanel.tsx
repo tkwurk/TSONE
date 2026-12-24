@@ -71,6 +71,7 @@ export function UsagePanel({ auth }: { auth: AuthContext }) {
       </FormRow>
       <Stats items={[{ label: t('usage.products'), value: fmtNum(visible.length) }, { label: t('usage.totalQty'), value: fmtNum(totalQty) }]} />
       <DataTable
+        exportName="usage"
         rows={visible as unknown as Record<string, unknown>[]}
         rowKey={(r) => `${r.month}|${r.category}|${r.name}`}
         empty={loading ? t('common.loading') : t('usage.none')}

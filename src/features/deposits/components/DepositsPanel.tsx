@@ -180,6 +180,7 @@ export function DepositsPanel({ auth }: { auth: AuthContext }) {
             </Button>
           </div>
           <DataTable
+            exportName="deposit-history"
             rows={history as unknown as Record<string, unknown>[]}
             rowKey={(_, i) => String(i)}
             empty={t('dep.noHistory')}

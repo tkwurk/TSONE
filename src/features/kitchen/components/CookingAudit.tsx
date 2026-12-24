@@ -186,6 +186,7 @@ export function CookingAudit({ auth }: { auth: AuthContext }) {
           <h3>🍳 {t('audit.byProduct')}</h3>
           <p className="muted">{t('audit.byProductHint')}</p>
           <DataTable<ProductRow>
+            exportName="cooking-audit-products"
             columns={productCols}
             rows={audit.products as ProductRow[]}
             rowKey={(r) => r.productCode}
@@ -206,6 +207,7 @@ export function CookingAudit({ auth }: { auth: AuthContext }) {
             )}
           </div>
           <DataTable<EpisodeRow>
+            exportName="cooking-audit-sold-out"
             columns={episodeCols}
             rows={episodes}
             rowKey={(r, i) => `${r.productCode}-${r.soldOutAt}-${i}`}

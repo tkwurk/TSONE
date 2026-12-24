@@ -52,6 +52,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }
 
+/** Like useI18n, but returns null outside the provider (shared UI widgets). */
+export function useOptionalI18n(): I18n | null {
+  return useContext(I18nContext)
+}
+
 export function useI18n(): I18n {
   const ctx = useContext(I18nContext)
   if (!ctx) throw new Error('useI18n must be used within an I18nProvider')

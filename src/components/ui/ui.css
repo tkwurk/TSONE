@@ -188,6 +188,24 @@
   border-radius: 6px;
 }
 
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.table-toolbar .table-filter {
+  flex: 1 1 14rem;
+  margin-top: 0;
+}
+
+.csv-export {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .table-filter:focus {
   outline: none;
   border-color: var(--accent);

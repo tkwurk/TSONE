@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, TextInput } from '@/components/ui'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Button, CsvExportButton, DataTable, Field, FormRow, Notice, Panel, Select, Stats, TextInput } from '@/components/ui'
 import type { Column } from '@/components/ui/DataTable'
 import type { AuthContext } from '@/services/api'
 import { useI18n } from '@/i18n'
@@ -14,6 +14,7 @@ function purchaseMonthKey(value: unknown): string {
 }
 
 export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; local: boolean }) {
+  const historyRef = useRef<HTMLDivElement>(null)
   const { t, fmtMoney, fmtNum } = useI18n()
   const [groupBy, setGroupBy] = useState<PurchaseHistoryGrouping>('none')
   /** Empty = all months; otherwise YYYY-MM in the business timezone. */
@@ -133,11 +134,12 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
         <Button variant="ghost" onClick={() => setRevision((n) => n + 1)} disabled={loading}>
           {t('purch.refresh')}
         </Button>
+        <CsvExportButton target={historyRef} name={local ? 'local-purchase-history' : 'purchase-history'} disabled={!displayed?.count} />
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       {loading && <p className="muted">{t('common.loading')}</p>}
       {displayed && (
-        <>
+        <div ref={historyRef}>
           <Stats items={[
             { label: t('purch.historyLines'), value: fmtNum(displayed.count) },
             { label: t('checkout.total'), value: fmtMoney(displayed.total) },
@@ -169,7 +171,7 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
               />
             </section>
           ))}
-        </>
+        </div>
       )}
     </Panel>
   )
