@@ -121,35 +121,73 @@ export async function fetchOrderLines(date: string, auth: AuthContext): Promise<
   return d?.lines ?? []
 }
 
-// ── Sales Report for WhatsApp ──
-export function formatSalesReportForWhatsApp(
-  date: string,
+// ── Sales summary key figures (screen + WhatsApp share use the same list) ──
+export interface SalesFigure {
+  label: string
+  value: string
+  tone?: 'ok' | 'bad'
+  /** Heading the figure is listed under in the WhatsApp message. */
+  section: 'sales' | 'payments' | 'details' | 'other'
+}
+
+const cashFirst = ([a]: [string, unknown], [b]: [string, unknown]) =>
+  a === 'Cash' ? -1 : b === 'Cash' ? 1 : a.localeCompare(b)
+
+/**
+ * Every key figure shown on Sales Summary, in screen order. Display only: the
+ * amounts come from the server's summary (getSalesSummaryByDate).
+ */
+export function salesKeyFigures(
   summary: SalesSummary,
+  t: (key: string) => string,
   fmtMoney: (amount: number) => string,
-): string {
-  let message = `📊 *Sales Report - ${date}*\n\n`
-  message += `💰 Total Sales: ${fmtMoney(summary.totalSales)}\n`
-  message += `📉 Net Sales: ${fmtMoney(summary.totalSales - summary.totalDiscounts)}\n\n`
-
-  // Net values by payment method
-  Object.entries(summary.netSalesByPaymentMethod || {})
-    .sort(([methodA], [methodB]) => {
-      if (methodA === 'Cash') return -1
-      if (methodB === 'Cash') return 1
-      return methodA.localeCompare(methodB)
-    })
-    .forEach(([method, data]) => {
-      message += `${method} (Net): ${fmtMoney(data.net)}\n`
-    })
-
-  message += `\n📦 Orders: ${summary.ordersCount}\n`
-  message += `🏦 Deposits: ${fmtMoney(summary.totalDeposits)}`
-
-  return message
+  fmtNum: (n: number) => string,
+): SalesFigure[] {
+  const methods = Object.entries(summary.netSalesByPaymentMethod || {}).sort(cashFirst)
+  const out: SalesFigure[] = [{ label: t('dep.totalSales'), value: fmtMoney(summary.totalSales), tone: 'ok', section: 'sales' }]
+  if (summary.totalDiscounts > 0) {
+    out.push({ label: 'Net Sales', value: fmtMoney(summary.totalSales - summary.totalDiscounts), tone: 'ok', section: 'sales' })
+  }
+  for (const [method, d] of methods) out.push({ label: `${method} (Net)`, value: fmtMoney(d.net), tone: 'ok', section: 'payments' })
+  out.push({
+    label: 'Cash In Hand',
+    value: fmtMoney((summary.netSalesByPaymentMethod?.['Cash']?.net ?? 0) - (summary.cashPurchases ?? 0)),
+    tone: 'ok',
+    section: 'payments',
+  })
+  for (const [method, d] of methods) {
+    out.push({ label: `${method} (Gross)`, value: fmtMoney(d.gross), section: 'details' })
+    if (d.discount > 0) out.push({ label: `${method} (Discount)`, value: `−${fmtMoney(d.discount)}`, tone: 'bad', section: 'details' })
+  }
+  out.push({ label: 'Cash Purchases', value: fmtMoney(summary.cashPurchases ?? 0), section: 'other' })
+  out.push({ label: t('sales.orders'), value: fmtNum(summary.ordersCount), section: 'other' })
+  out.push({ label: t('dep.totalDeposits'), value: fmtMoney(summary.totalDeposits), section: 'other' })
+  out.push({
+    label: t('sales.missed'),
+    value: `${fmtNum(summary.missedOrdersCount ?? 0)} · ${fmtMoney(summary.missedOrdersTotal ?? 0)}`,
+    tone: summary.missedOrdersCount ? 'bad' : undefined,
+    section: 'other',
+  })
+  return out
 }
 
-export function openWhatsAppWithMessage(message: string): void {
-  const encoded = encodeURIComponent(message)
-  const whatsappUrl = `https://wa.me/?text=${encoded}`
-  window.open(whatsappUrl, '_blank')
+/** WhatsApp text with every key figure from the screen, grouped under headings. */
+export function formatSalesReportForWhatsApp(date: string, figures: SalesFigure[], outlet?: string): string {
+  const headings: Record<SalesFigure['section'], string> = {
+    sales: '',
+    payments: '*By payment method (net)*',
+    details: '*Gross & discount*',
+    other: '*Other*',
+  }
+  const lines = [`📊 *Sales Report${outlet ? ` – ${outlet}` : ''} – ${date}*`]
+  for (const section of ['sales', 'payments', 'details', 'other'] as const) {
+    const list = figures.filter((f) => f.section === section)
+    if (!list.length) continue
+    lines.push('')
+    if (headings[section]) lines.push(headings[section])
+    for (const f of list) lines.push(`${f.label}: ${f.value}`)
+  }
+  return lines.join('\n')
 }
+
+export { openWhatsAppWithMessage } from '@/lib/whatsapp'

@@ -205,9 +205,5 @@ export function formatKitchenReportForWhatsApp(
   return message
 }
 
-export function openWhatsAppWithMessage(message: string): void {
-  const encoded = encodeURIComponent(message)
-  const whatsappUrl = `https://wa.me/?text=${encoded}`
-  window.open(whatsappUrl, '_blank')
-}
+export { openWhatsAppWithMessage } from '@/lib/whatsapp'
 
