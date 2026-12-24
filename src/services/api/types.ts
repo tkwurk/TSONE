@@ -47,6 +47,7 @@ export type ApiEventType =
   | 'outlet.registered'
   | 'supplier.list.requested'
   | 'supplier.saved'
+  | 'purchase.account.changed'
   | 'auth.login'
   | 'auth.logout'
   | 'rpc'

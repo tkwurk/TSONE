@@ -72,7 +72,8 @@ var Orchestrator = {
     'outlet.registry.requested': ['outletRegistry'],
     'outlet.registered': ['outletRegister'],
     'supplier.list.requested': ['supplierList'],
-    'supplier.saved': ['supplierSave']
+    'supplier.saved': ['supplierSave'],
+    'purchase.account.changed': ['purchaseAccount']
   },
 
   /** step name -> runner. Each runner returns an apiOk/apiFail-style envelope. */
@@ -103,7 +104,8 @@ var Orchestrator = {
     outletRegistry: function (payload, ctx, bag) { return SetupWorker.listOutlets(payload, ctx); },
     outletRegister: function (payload, ctx, bag) { return SetupWorker.registerOutlet(payload, ctx); },
     supplierList: function (payload, ctx, bag) { return InventoryWorker.listSuppliers(payload, ctx); },
-    supplierSave: function (payload, ctx, bag) { return InventoryWorker.saveSupplier(payload, ctx); }
+    supplierSave: function (payload, ctx, bag) { return InventoryWorker.saveSupplier(payload, ctx); },
+    purchaseAccount: function (payload, ctx, bag) { return InventoryWorker.changePurchaseAccount(payload, ctx); }
   },
 
   /** Builds the shared context from a SecurityWrapper params object. */

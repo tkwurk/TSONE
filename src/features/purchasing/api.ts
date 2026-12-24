@@ -54,7 +54,7 @@ export interface Account {
 }
 
 export type PurchaseHistoryGrouping = 'none' | 'product' | 'week'
-export type PurchaseHistoryFilters = Partial<Record<'date' | 'product' | 'qty' | 'unit' | 'price' | 'total' | 'payment' | 'username' | 'pstatus' | 'rquantity', string>>
+export type PurchaseHistoryFilters = Partial<Record<'date' | 'product' | 'account' | 'qty' | 'unit' | 'price' | 'total' | 'payment' | 'username' | 'pstatus' | 'rquantity', string>>
 
 export type PurchaseHistoryRow = Record<string, unknown> & OrderedPurchase & {
   weekStart: string
@@ -79,6 +79,33 @@ export interface PurchaseHistory {
   }[]
   count: number
   total: number
+  /** Accounts a line can be moved to (Expense and Investment types). */
+  accounts?: { name: string; type: string }[]
+}
+
+export interface PurchaseAccountChange {
+  rowIndex: number
+  account: string
+  accountType: string
+  previousAccount: string
+  changed: boolean
+}
+
+/** Move one purchase line to another Expense or Investment account (server validates and writes). */
+export async function changePurchaseAccount(
+  auth: AuthContext,
+  local: boolean,
+  row: Pick<PurchaseHistoryRow, 'rowIndex' | 'purchaseId' | 'product'>,
+  account: string,
+): Promise<PurchaseAccountChange> {
+  const res = await callApi<{ steps: { purchaseAccount: ApiEnvelope<PurchaseAccountChange> } }>(
+    'purchase.account.changed',
+    { local, rowIndex: row.rowIndex, purchaseId: row.purchaseId, product: row.product, account },
+    auth,
+  )
+  const step = res.data?.steps?.purchaseAccount
+  if (!res.success || !step?.success || !step.data) throw new Error(step?.error || res.error || 'Unable to change the account.')
+  return step.data
 }
 
 export async function fetchPurchaseHistory(auth: AuthContext, local: boolean, groupBy: PurchaseHistoryGrouping) {

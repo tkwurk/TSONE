@@ -9,6 +9,9 @@
  *   supplier.list.requested → InventoryWorker.listSuppliers (admin)
  *   supplier.saved          → InventoryWorker.saveSupplier  (admin, write via Repo)
  *
+ * Purchase history ▸ change a purchase line's account (e.g. Expense → Investment):
+ *   purchase.account.changed → InventoryWorker.changePurchaseAccount
+ *
  * Depends on existing globals: getStockTotalsForOutlet_ (stockHistory.js),
  * recordPurchaseSecure (purchases.js), isProductActive_ (products.js), Repo
  * (repo.gs), apiOk/apiFail.
@@ -262,7 +265,6 @@ var InventoryWorker = {
     return apiOk({ outlet: outlet || null, count: list.length, products: list }, 'PRODUCTS_LISTED');
   },
 
-  /** Case-insensitive lookup of a header-keyed field value with aliases. */
   // Copilot: List the outlet's suppliers (Suppliers tab) with their contact
   // details, for Admin ▸ Suppliers. Admin only.
   listSuppliers: function (payload, ctx) {
@@ -364,6 +366,108 @@ var InventoryWorker = {
     return { rows: table.rows, fields: fields };
   },
 
+  // Copilot: Move one purchase line (a Purchases row of the caller's outlet) to
+  // another Expense or Investment account. Same permission as recording
+  // purchases (purchasing / purchasingLocal). Keeps "Is Investment" in step
+  // with the account type, so P&L, Investments and Daily Cash follow the move.
+  // The row is re-checked (outlet, purchase ID, product) under a short lock so a
+  // shifted sheet can never change the wrong line. Audited.
+  changePurchaseAccount: function (payload, ctx) {
+    var session = requirePermission_(payload, payload.local === true ? 'purchasingLocal' : 'purchasing');
+    var outlet = String(session.outlet || '').trim();
+    var rowIndex = Number(payload.rowIndex);
+    var purchaseId = String(payload.purchaseId == null ? '' : payload.purchaseId).trim();
+    var product = String(payload.product == null ? '' : payload.product).trim();
+    var account = String(payload.account == null ? '' : payload.account).trim();
+    if (!outlet) return apiFail('Outlet is required.', 'PURCHASE_ACCOUNT_INVALID');
+    if (!(rowIndex >= 2) || Math.floor(rowIndex) !== rowIndex) return apiFail('Invalid purchase line.', 'PURCHASE_ACCOUNT_INVALID');
+    if (!account || account.length > 80) return apiFail('Choose an account.', 'PURCHASE_ACCOUNT_INVALID');
+
+    var target = null;
+    this._purchaseAccounts_().forEach(function (a) {
+      if (a.name.toLowerCase() === account.toLowerCase()) target = a;
+    });
+    if (!target) return apiFail('Account "' + account + '" is not an Expense or Investment account.', 'PURCHASE_ACCOUNT_INVALID');
+    var toInvestment = target.type.toLowerCase() === 'investment';
+
+    var result;
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) return apiFail('The sheet is busy. Please try again.', 'PURCHASE_ACCOUNT_BUSY');
+    try {
+      var headers = Repo.readHeaders('PURCHASES');
+      if (!headers.length) return apiFail('Purchases sheet not found.', 'PURCHASE_ACCOUNT_FAILED');
+      var col = function (re) { for (var i = 0; i < headers.length; i++) if (re.test(headers[i])) return i; return -1; };
+      var accIdx = col(/^(account|expense\s*account)$/i);
+      var outletIdx = col(/^outlet$/i);
+      var idIdx = col(/^(purchase\s*id|purchaseid|id)$/i);
+      var prodIdx = col(/^(product\s*name|productname|product|item|name)$/i);
+      var invIdx = col(/is\s*investment/i);
+      if (accIdx < 0 || outletIdx < 0) return apiFail('Purchases sheet has no Account or Outlet column.', 'PURCHASE_ACCOUNT_FAILED');
+      if (invIdx < 0) {
+        invIdx = headers.length;
+        Repo.updateRange('PURCHASES', this._col_(invIdx) + '1', [['Is Investment']]);
+      }
+      var row = (Repo.readRange('PURCHASES', 'A' + rowIndex + ':' + this._col_(headers.length - 1) + rowIndex)[0]) || [];
+      var cell = function (i) { return i >= 0 && i < row.length && row[i] != null ? String(row[i]).trim() : ''; };
+      if (cell(outletIdx).toLowerCase() !== outlet.toLowerCase() ||
+          cell(idIdx) !== purchaseId || (prodIdx >= 0 && cell(prodIdx) !== product)) {
+        return apiFail('This purchase line has changed. Refresh the history and try again.', 'PURCHASE_ACCOUNT_STALE');
+      }
+      var previous = cell(accIdx);
+      var wasInvestment = typeof isInvestmentPurchaseRow_ === 'function' ? isInvestmentPurchaseRow_(row, invIdx) : cell(invIdx).toUpperCase() === 'Y';
+      if (previous === target.name && wasInvestment === toInvestment) {
+        return apiOk({ rowIndex: rowIndex, account: target.name, accountType: target.type, previousAccount: previous, changed: false }, 'PURCHASE_ACCOUNT_UNCHANGED');
+      }
+      Repo.updateRange('PURCHASES', this._col_(accIdx) + rowIndex, [[target.name]]);
+      if (wasInvestment !== toInvestment) Repo.updateRange('PURCHASES', this._col_(invIdx) + rowIndex, [[toInvestment ? 'Y' : '']]);
+      result = { rowIndex: rowIndex, account: target.name, accountType: target.type, previousAccount: previous,
+        changed: true, investmentChanged: wasInvestment !== toInvestment };
+    } finally {
+      lock.releaseLock();
+    }
+
+    // Derived reports: P&L cache, and the Daily Cash warehouse (cash purchases skip investment rows).
+    try { if (typeof invalidatePnLCache_ === 'function') invalidatePnLCache_(outlet); } catch (e) { /* best effort */ }
+    if (result.investmentChanged && typeof CashWarehouse !== 'undefined') CashWarehouse.markForRebuild(['PURCHASES']);
+    try {
+      writeAuditLog_(session.username, 'CHANGE_PURCHASE_ACCOUNT', purchaseId || ('row ' + rowIndex),
+        JSON.stringify({ rowIndex: rowIndex, product: product, from: result.previousAccount, to: target.name }), outlet);
+    } catch (e) { /* audit is best effort */ }
+    return apiOk(result, 'PURCHASE_ACCOUNT_CHANGED');
+  },
+
+  /** Accounts a purchase can be booked to: Expense and Investment types, by name. */
+  _purchaseAccounts_: function () {
+    var table = Repo.readTable('ACCOUNTS');
+    var nameH = null, typeH = null;
+    if (typeof buildColumnMap === 'function') {
+      var cols = buildColumnMap(table.headers, 'ACCOUNTS');
+      if (cols.NAME >= 0) nameH = table.headers[cols.NAME];
+      if (cols.TYPE >= 0) typeH = table.headers[cols.TYPE];
+    }
+    table.headers.forEach(function (h) {
+      if (!nameH && /^(name|account|account\s*name)$/i.test(h)) nameH = h;
+      if (!typeH && /^(type|account\s*type)$/i.test(h)) typeH = h;
+    });
+    if (!nameH || !typeH) return [];
+    var seen = {};
+    return table.rows.map(function (r) {
+      return { name: String(r[nameH] == null ? '' : r[nameH]).trim(), type: String(r[typeH] == null ? '' : r[typeH]).trim() };
+    }).filter(function (a) {
+      var t = a.type.toLowerCase();
+      if (!a.name || (t !== 'expense' && t !== 'investment') || seen[a.name.toLowerCase()]) return false;
+      seen[a.name.toLowerCase()] = true;
+      return true;
+    });
+  },
+
+  _col_: function (index) {
+    var letters = '';
+    for (var n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + (n - 1) % 26) + letters;
+    return letters;
+  },
+
+  /** Case-insensitive lookup of a header-keyed field value with aliases. */
   _fieldCI_: function (obj) {
     var keys = Object.keys(obj || {});
     for (var n = 1; n < arguments.length; n++) {
@@ -412,6 +516,16 @@ function activeSupplierNames_() {
       .filter(function (n) { return n; });
   } catch (e) {
     Logger.log('activeSupplierNames_: ' + e);
+    return [];
+  }
+}
+
+/** Expense + Investment accounts ({ name, type }) a purchase can be booked to. Never throws. */
+function purchaseAccountOptions_() {
+  try {
+    return InventoryWorker._purchaseAccounts_();
+  } catch (e) {
+    Logger.log('purchaseAccountOptions_: ' + e);
     return [];
   }
 }

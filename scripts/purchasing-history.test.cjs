@@ -178,7 +178,7 @@ test('undated purchases remain visible in an unknown-week group', () => {
 })
 
 test('empty history returns a valid empty result', () => {
-  assert.deepEqual(data(backend([]).request()), { groups: [], count: 0, total: 0 })
+  assert.deepEqual(data(backend([]).request()), { groups: [], count: 0, total: 0, accounts: [] })
 })
 
 test('reads selectingPayment and falls back to Payment when empty or absent', () => {
@@ -204,7 +204,7 @@ test('column filters combine across groups and totals include matching purchases
   assert.equal(result.count, 2)
   assert.equal(result.total, 150)
   assert.deepEqual(result.groups.map((g) => [g.weekStart, g.total]), [['2026-11-23', -50], ['2026-11-16', 200]])
-  assert.deepEqual(data(app.request({ filters: { product: 'no match' } })), { groups: [], count: 0, total: 0 })
+  assert.deepEqual(data(app.request({ filters: { product: 'no match' } })), { groups: [], count: 0, total: 0, accounts: [] })
   assert.equal(data(app.request({ filters: {} })).count, 3)
 })
 

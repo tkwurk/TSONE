@@ -47,6 +47,17 @@
   margin-top: 1.25rem;
 }
 
+.purch-account-editor {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+.purch-account-editor h3 {
+  margin: 0 0 0.5rem;
+  color: var(--text-h);
+}
+
 /* Spreadsheet-style inputs (Total / Unit price / Qty) */
 .ss-input {
   width: 7.5rem;

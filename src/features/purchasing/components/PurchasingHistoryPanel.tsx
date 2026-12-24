@@ -4,7 +4,7 @@ import type { Column } from '@/components/ui/DataTable'
 import type { AuthContext } from '@/services/api'
 import { useI18n } from '@/i18n'
 import { addDays, fmtDateOnly, fmtDateTime, localDate, localDateTime } from '@/lib/dates'
-import { fetchPurchaseHistory, type PurchaseHistory, type PurchaseHistoryFilters, type PurchaseHistoryGrouping, type PurchaseHistoryRow } from '../api'
+import { changePurchaseAccount, fetchPurchaseHistory, type PurchaseHistory, type PurchaseHistoryFilters, type PurchaseHistoryGrouping, type PurchaseHistoryRow } from '../api'
 
 /** Business-timezone YYYY-MM for a purchase timestamp. */
 function purchaseMonthKey(value: unknown): string {
@@ -28,6 +28,33 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
   const history = current?.data
   const error = current?.error
   const loading = !current
+  const [selected, setSelected] = useState<PurchaseHistoryRow | null>(null)
+  const [moveTo, setMoveTo] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
+  const accounts = history?.accounts ?? []
+
+  const openRow = (row: PurchaseHistoryRow) => {
+    setSelected(row)
+    setMoveTo(row.account)
+    setMsg(null)
+  }
+  const saveAccount = async () => {
+    if (!selected || !moveTo || moveTo === selected.account) return
+    setSaving(true)
+    setMsg(null)
+    try {
+      const r = await changePurchaseAccount(auth, local, selected, moveTo)
+      const text = t('purch.moved').replace('{product}', selected.product).replace('{from}', r.previousAccount || '—').replace('{to}', r.account)
+      setMsg({ tone: 'info', text: r.accountType.toLowerCase() === 'investment' ? `${text} ${t('purch.movedInvestment')}` : text })
+      setSelected(null)
+      setRevision((n) => n + 1)
+    } catch (err) {
+      setMsg({ tone: 'error', text: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setSaving(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -87,6 +114,7 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
     { key: 'unit', label: t('purch.unit'), sortable: true },
     { key: 'price', label: t('purch.unitPrice'), align: 'right', sortable: true, render: (r) => fmtMoney(r.price) },
     { key: 'total', label: t('checkout.total'), align: 'right', sortable: true, render: (r) => fmtMoney(r.total) },
+    { key: 'account', label: t('purch.colAccount'), sortable: true },
     { key: 'payment', label: t('pay.method'), sortable: true },
     { key: 'username', label: t('purch.purchasedBy'), sortable: true },
     { key: 'pstatus', label: t('purch.status'), sortable: true,
@@ -137,6 +165,44 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
         <CsvExportButton target={historyRef} name={local ? 'local-purchase-history' : 'purchase-history'} disabled={!displayed?.count} />
       </div>
       {error && <Notice tone="error">{error}</Notice>}
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      {selected && (
+        <section className="purch-account-editor" aria-label={t('purch.changeAccount')}>
+          <h3>{t('purch.changeAccount')}</h3>
+          <p>
+            <strong>{selected.product}</strong>
+            {' · '}{fmtDateTime(selected.date)}
+            {' · '}{fmtNum(selected.qty)} {selected.unit}
+            {' · '}{fmtMoney(selected.total)}
+            {' · '}{t('purch.colAccount')}: <strong>{selected.account || '—'}</strong>
+          </p>
+          {accounts.length === 0 ? (
+            <Notice tone="warn">{t('purch.noAccounts')}</Notice>
+          ) : (
+            <FormRow>
+              <Field label={t('purch.moveTo')}>
+                <Select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} disabled={saving}>
+                  {!accounts.some((a) => a.name === selected.account) && <option value={selected.account}>{selected.account || '—'}</option>}
+                  {(['Expense', 'Investment'] as const).map((type) => {
+                    const list = accounts.filter((a) => a.type.toLowerCase() === type.toLowerCase())
+                    return list.length ? (
+                      <optgroup key={type} label={t(type === 'Expense' ? 'purch.acctExpense' : 'purch.acctInvestment')}>
+                        {list.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+                      </optgroup>
+                    ) : null
+                  })}
+                </Select>
+              </Field>
+            </FormRow>
+          )}
+          <div className="actions">
+            <Button onClick={saveAccount} disabled={saving || !moveTo || moveTo === selected.account}>
+              {saving ? t('common.loading') : t('common.save')}
+            </Button>
+            <Button variant="ghost" onClick={() => setSelected(null)} disabled={saving}>{t('common.cancel')}</Button>
+          </div>
+        </section>
+      )}
       {loading && <p className="muted">{t('common.loading')}</p>}
       {displayed && (
         <div ref={historyRef}>
@@ -144,7 +210,7 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
             { label: t('purch.historyLines'), value: fmtNum(displayed.count) },
             { label: t('checkout.total'), value: fmtMoney(displayed.total) },
           ]} />
-          <p className="muted">{t('purch.filterHint')}</p>
+          <p className="muted">{t('purch.filterHint')} {t('purch.clickToChange')}</p>
           {!displayed.count && (
             <DataTable columns={columns} rows={[]} rowKey={(row) => String(row.rowIndex)}
               columnFilters={columnFilters} empty={t('purch.noMatchingHistory')} />
@@ -168,6 +234,8 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
                 defaultSort={{ key: 'date', dir: 'desc' }}
                 columnFilters={columnFilters}
                 empty={t('purch.noHistory')}
+                onRowClick={openRow}
+                activeRowKey={selected ? String(selected.rowIndex) : undefined}
               />
             </section>
           ))}

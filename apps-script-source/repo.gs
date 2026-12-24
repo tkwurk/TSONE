@@ -207,6 +207,11 @@ var Repo = {
     return { appended: (rows || []).length };
   },
 
+  /** Read an explicit A1 range within a collection, e.g. 'A5:V5' (one row). */
+  readRange: function (collection, a1) {
+    return this._adapter().getValues(this._name(collection) + '!' + a1) || [];
+  },
+
   /** Overwrite an explicit A1 range within a collection, e.g. 'A2:F2'. */
   updateRange: function (collection, a1, rows) {
     this._adapter().updateValues(this._name(collection) + '!' + a1, rows);

@@ -206,7 +206,9 @@ var ReportingWorker = {
     var list = Array.from(groups.values());
     if (groupBy === 'product') list.sort(function (a, b) { return a.product.localeCompare(b.product); });
     if (groupBy === 'week') list.sort(function (a, b) { return b.weekStart.localeCompare(a.weekStart); });
-    return apiOk({ groups: list, count: rows.length, total: total }, 'PURCHASE_HISTORY_OK');
+    // Accounts a line can be moved to (Purchase history ▸ change account).
+    var accounts = typeof purchaseAccountOptions_ === 'function' ? purchaseAccountOptions_() : [];
+    return apiOk({ groups: list, count: rows.length, total: total, accounts: accounts }, 'PURCHASE_HISTORY_OK');
   },
 
   /**
