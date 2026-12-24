@@ -190,11 +190,21 @@ export function productSupplier(row: ProductRow): string {
   return value != null && String(value).trim() !== '' ? String(value).trim() : 'Other'
 }
 
-/** Best-effort category from a header-keyed product row. */
+/** Product CATEGORY (saved with the order line and used by reports). */
 export function productCategory(row: ProductRow): string {
-  const key = Object.keys(row).find((k) => /^category$|^cat$|nav ?category/i.test(k))
+  const key = Object.keys(row).find((k) => /^category$|^cat$/i.test(k.trim()))
   const value = key ? row[key] : undefined
   return value != null && String(value).trim() !== '' ? String(value).trim() : 'Other'
+}
+
+/**
+ * NAVCATEGORY: the menu group Checkout shows the product under. Falls back to
+ * CATEGORY when the product has no NAVCATEGORY.
+ */
+export function productNavCategory(row: ProductRow): string {
+  const key = Object.keys(row).find((k) => k.toUpperCase().replace(/[\s_]+/g, '') === 'NAVCATEGORY')
+  const value = key ? row[key] : undefined
+  return value != null && String(value).trim() !== '' ? String(value).trim() : productCategory(row)
 }
 
 /** Best-effort product type ('Sell' / 'Buy' / …); defaults to 'Sell'. */

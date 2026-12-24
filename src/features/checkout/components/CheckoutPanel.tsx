@@ -17,6 +17,7 @@ import {
   missedItems,
   orderNumberOf,
   productCategory,
+  productNavCategory,
   productImage,
   productKey,
   productPrice,
@@ -111,13 +112,13 @@ export function CheckoutPanel({ session }: { session: Session }) {
     }
   }, [configured, loadProducts])
 
-  // Sellable items grouped Supplier → Category → Products.
+  // Sellable items grouped Supplier → NAVCATEGORY → Products.
   const bySupplier = useMemo(() => {
     const sellable = products.filter((p) => productType(p).toLowerCase() !== 'buy')
     const suppliers = new Map<string, Map<string, ProductRow[]>>()
     for (const p of sellable) {
       const sup = productSupplier(p)
-      const cat = productCategory(p)
+      const cat = productNavCategory(p)
       if (!suppliers.has(sup)) suppliers.set(sup, new Map())
       const cats = suppliers.get(sup)!
       if (!cats.has(cat)) cats.set(cat, [])
@@ -420,12 +421,13 @@ export function CheckoutPanel({ session }: { session: Session }) {
                   const name = productName(p)
                   const price = productPrice(p)
                   const category = productCategory(p)
+                  const navCategory = productNavCategory(p)
                   const img = productImage(p)
                   const isVar = isVariableQuantityProduct(p)
                   const leftover = cart.isLeftover(key)
                   const qtyKey = leftover ? key + '::leftover' : key
                   const qty = cart.qtyOf(qtyKey)
-                  const base = { key, name, price, category }
+                  const base = { key, name, price, category, navCategory }
                   const linePrice = cart.priceOf(qtyKey) ?? price
                   return (
                     <div
@@ -493,7 +495,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
                               onClick={() =>
                                 cart.add(
                                   leftover
-                                    ? { key: key + '::leftover', name, price: 0, category, isLeftover: true, originalPrice: price }
+                                    ? { key: key + '::leftover', name, price: 0, category, navCategory, isLeftover: true, originalPrice: price }
                                     : base
                                 )
                               }
@@ -518,7 +520,9 @@ export function CheckoutPanel({ session }: { session: Session }) {
             )}
 
             {/* Custom item — the original shows this under the MISC category. */}
-            {!query && activeCategory?.category?.toUpperCase() === 'MISC' && (
+            {!query &&
+              (activeCategory?.category?.toUpperCase() === 'MISC' ||
+                activeCategory?.items.some((p) => productCategory(p).toUpperCase() === 'MISC')) && (
               <form
                 className="custom-item"
                 onSubmit={(e) => {
