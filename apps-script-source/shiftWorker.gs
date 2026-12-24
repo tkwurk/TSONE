@@ -11,8 +11,11 @@
  *   shift.report.requested  → ShiftWorker.getShiftReport   (read)
  *   shift.report.submitted  → ShiftWorker.submitShiftReport (write via Repo)
  *
- * Depends on existing globals: requirePermission_, getCashSummary
- * (cashManagement.js), getCookingProductsFromSheet / _buildCookingStockSummary
+ * Expected cash = cash in the drawer for the current business day only
+ * (ReportingWorker.cashInDrawer, from the Daily Cash warehouse).
+ *
+ * Depends on existing globals: requirePermission_, ReportingWorker
+ * (reportingWorker.gs), getCookingProductsFromSheet / _buildCookingStockSummary
  * (kitchenCooking.js), getBusinessDateKey (businessDay.js),
  * buildIdempotencyCacheKey_ / getIdempotentResult_ (utils.js), Repo, apiOk/apiFail.
  */
@@ -36,12 +39,14 @@ var ShiftWorker = {
     if (!outlet) return apiFail('No outlet is assigned to this account.', 'SHIFT_NO_OUTLET');
     var now = new Date();
     var businessDate = getBusinessDateKey(now);
+    var cash = this._expectedCash_(outlet, now);
 
     return apiOk({
       outlet: outlet,
       businessDate: businessDate,
       asOf: now.toISOString(),
-      expectedCash: this._expectedCash_(session),
+      expectedCash: cash.expected,
+      expectedCashBreakdown: cash,
       kitchen: this._kitchenItems_(outlet, now),
       staff: this._staff_(outlet, session.username),
       todayReports: this._reportsFor_(outlet, businessDate)
@@ -75,7 +80,7 @@ var ShiftWorker = {
 
     var now = new Date();
     var businessDate = getBusinessDateKey(now);
-    var expected = this._expectedCash_(session);
+    var expected = this._expectedCash_(outlet, now).expected;
 
     // Every kitchen item must be either confirmed as correct or given a real count.
     var sent = {};
@@ -138,6 +143,7 @@ var ShiftWorker = {
       countedCash: counted,
       cashVariance: variance,
       kitchenItems: details.length,
+      kitchenDetails: details,
       kitchenMismatches: details.filter(function (d) { return d.diff !== 0; }),
       notes: notes
     };
@@ -145,11 +151,9 @@ var ShiftWorker = {
     return apiOk(summary, 'SHIFT_REPORT_SAVED');
   },
 
-  /** Same figure as the Deposits screen's "Cash in hand". */
-  _expectedCash_: function (session) {
-    var raw = getCashSummary(session.deviceId, session.username);
-    var summary = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
-    return Math.round(Number(summary.cashInHand) || 0);
+  /** Today's cash in the drawer for the outlet, with the figures it is made of. */
+  _expectedCash_: function (outlet, now) {
+    return ReportingWorker.cashInDrawer(outlet, now);
   },
 
   /** Today's kitchen remaining per cooking product (same as Kitchen → Today). */

@@ -1,57 +1,54 @@
-import { useState, type ReactNode } from 'react'
-import { Badge, Button, DataTable, Notice, Stats } from '@/components/ui'
+import type { ReactNode } from 'react'
+import { Badge, Button, DataTable, Stats } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { fmtDateTime } from '@/lib/dates'
+import { openWhatsAppWithMessage } from '@/lib/whatsapp'
 import type { ShiftKitchenMismatch, ShiftReportSummary } from '../api'
 
 type KitchenRow = ShiftKitchenMismatch & Record<string, unknown>
 
 /**
  * One saved shift report: cash figures, receiver, kitchen lines, notes and a
- * Share button. All figures are as saved by the server. With `kitchenDetails`
+ * WhatsApp handover statement. All figures are as saved by the server. With `kitchenDetails`
  * every kitchen line is listed; otherwise only the mismatches.
  */
 export function ShiftReportDetails({
   report,
   actions,
 }: {
-  report: ShiftReportSummary & { kitchenDetails?: ShiftKitchenMismatch[] }
+  report: ShiftReportSummary
   actions?: ReactNode
 }) {
   const { t, fmtMoney, fmtNum } = useI18n()
-  const [shareMsg, setShareMsg] = useState('')
   const signed = (n: number) => `${n > 0 ? '+' : ''}${fmtNum(n)}`
   const kitchenRows = (report.kitchenDetails ?? report.kitchenMismatches) as KitchenRow[]
 
-  const summaryText = () =>
-    [
-      `${t('nav.shiftReport')} — ${report.outlet} · ${report.businessDate}`,
-      `${t('shift.submittedBy')}: ${report.submittedBy} → ${t('shift.handedTo')}: ${report.handedTo}`,
+  /** Handover statement: cash handed over to whom, then every kitchen count confirmed. */
+  const handoverText = () => {
+    const fill = (key: string, vars: Record<string, string>) =>
+      Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), t(key))
+    const lines = [
+      `📋 *${t('shift.waTitle')} – ${report.outlet}*`,
+      `🕒 ${fmtDateTime(report.submittedAt)} · ${t('shift.businessDate')} ${report.businessDate}`,
+      '',
+      `✅ ${fill('shift.waCash', { from: `*${report.submittedBy}*`, amount: `*${fmtMoney(report.countedCash)}*`, to: `*${report.handedTo}*` })}`,
       `${t('shift.expectedCash')}: ${fmtMoney(report.expectedCash)}`,
-      `${t('shift.countedCash')}: ${fmtMoney(report.countedCash)}`,
       `${t('shift.variance')}: ${fmtMoney(report.cashVariance)}`,
-      report.kitchenMismatches.length
-        ? `${t('shift.kitchenDiffs')}:\n` +
-          report.kitchenMismatches.map((m) => `• ${m.name}: ${fmtNum(m.system)} → ${fmtNum(m.actual)} (${signed(m.diff)})`).join('\n')
-        : `${t('shift.kitchenAllCorrect')} (${report.kitchenItems})`,
-      report.notes ? `${t('shift.notes')}: ${report.notes}` : '',
-      fmtDateTime(report.submittedAt),
+      '',
     ]
-      .filter(Boolean)
-      .join('\n')
-
-  const share = async () => {
-    const text = summaryText()
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: t('nav.shiftReport'), text })
-        return
+    if (kitchenRows.length) {
+      lines.push(`✅ ${t('shift.waKitchen')}`)
+      for (const m of kitchenRows) {
+        lines.push(m.diff === 0
+          ? `• ${m.name}: ${fmtNum(m.actual)}`
+          : `• ${m.name}: ${fmtNum(m.actual)} (${t('shift.waSystem')} ${fmtNum(m.system)}, ${signed(m.diff)})`)
       }
-      await navigator.clipboard.writeText(text)
-      setShareMsg(t('shift.copied'))
-    } catch (err) {
-      if ((err as DOMException)?.name !== 'AbortError') setShareMsg(t('shift.shareFailed'))
+    } else {
+      lines.push(report.kitchenItems ? `✅ ${t('shift.kitchenAllCorrect')} (${report.kitchenItems})` : t('shift.noKitchen'))
     }
+    if (report.notes) lines.push('', `📝 ${t('shift.notes')}: ${report.notes}`)
+    lines.push('', `${t('shift.waReport')} ${report.reportId}`)
+    return lines.join('\n')
   }
 
   return (
@@ -99,9 +96,8 @@ export function ShiftReportDetails({
         </p>
       )}
       <p className="muted">{report.reportId}</p>
-      {shareMsg && <Notice tone="info">{shareMsg}</Notice>}
       <div className="actions">
-        <Button onClick={share}>📤 {t('shift.share')}</Button>
+        <Button onClick={() => openWhatsAppWithMessage(handoverText())}>📲 WhatsApp</Button>
         {actions}
       </div>
     </div>

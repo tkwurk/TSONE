@@ -29,11 +29,12 @@ function setup({ tabs = ['shiftReport'], cash = 250000 } = {}) {
       const a = params._authContext || {}
       if (a.deviceId !== 'dev' || a.username !== 'ani') throw new Error('Invalid or expired session')
       if (!tabs.includes(tab)) throw new Error('Permission denied: ' + tab)
-      return { username: 'ani', deviceId: 'dev', outlet: 'TS5' }
+      return { username: 'ani', outlet: 'TS5', allowedTabs: tabs, role: 'cashier' } // real session summary: no deviceId
     },
     canonicalOutletKey_: (o) => String(o || '').trim().toUpperCase(),
     getBusinessDateKey: () => '2026-11-24',
-    getCashSummary: () => JSON.stringify({ cashInHand: cash }),
+    // Today's cash in the drawer, per outlet (Reporting Worker, Daily Cash warehouse).
+    ReportingWorker: { cashInDrawer: (outlet) => ({ expected: outlet === 'TS5' ? cash : 0, cashSales: cash, cashExpenses: 0, cashPurchases: 0, cashDeposits: 0 }) },
     getCookingProductsFromSheet: () => [{ productCode: 'AYAM' }, { productCode: 'NASI' }],
     _buildCookingStockSummary: () => [
       { productCode: 'AYAM', name: 'Ayam goreng', cookedToday: 20, soldToday: 14, remaining: 6 },
@@ -80,6 +81,8 @@ test('submit stores server-computed variance and kitchen differences', () => {
   assert.equal(r.data.cashVariance, -10000)
   assert.equal(r.data.handedTo, 'Budi')
   assert.deepEqual(plain(r.data.kitchenMismatches.map((m) => [m.productCode, m.system, m.actual, m.diff])), [['NASI', 8, 7, -1]])
+  // Every line comes back too, so the WhatsApp handover can list all counts.
+  assert.deepEqual(plain(r.data.kitchenDetails.map((m) => [m.productCode, m.actual])), [['AYAM', 6], ['NASI', 7]])
   assert.equal(appended.length, 1)
   assert.equal(appended[0]['Expected Cash'], 250000)
   assert.equal(appended[0]['Kitchen Mismatches'], 1)

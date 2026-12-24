@@ -163,6 +163,15 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
           <section className="shift__section">
             <h3>💵 {t('shift.cash')}</h3>
             <Stats items={[{ label: t('shift.expectedCash'), value: fmtMoney(bundle.expectedCash) }]} />
+            {bundle.expectedCashBreakdown && (
+              <p className="muted">
+                {t('shift.expectedToday')}: {t('shift.cashSales')} {fmtMoney(bundle.expectedCashBreakdown.cashSales)}
+                {' − '}{t('shift.cashExpenses')} {fmtMoney(bundle.expectedCashBreakdown.cashExpenses)}
+                {' − '}{t('shift.cashPurchases')} {fmtMoney(bundle.expectedCashBreakdown.cashPurchases)}
+                {' − '}{t('shift.cashDeposits')} {fmtMoney(bundle.expectedCashBreakdown.cashDeposits)}
+                {bundle.expectedCashBreakdown.stale ? ` · ${t('cashDaily.stale')}` : ''}
+              </p>
+            )}
             <FormRow>
               <Field label={t('shift.countedCash')}>
                 <TextInput

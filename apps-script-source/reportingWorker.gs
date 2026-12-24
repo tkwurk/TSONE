@@ -30,6 +30,38 @@ var ReportingWorker = {
     return apiOk(report, 'CASH_DAILY_OK');
   },
 
+  // Copilot: Cash that should be in the drawer for the current business day
+  // (Shift Report "expected cash"): cash sales − cash expenses (cash discounts are
+  // expenses) − cash purchases (investments excluded) − cash deposits ("Cash
+  // Deposit", the Daily Cash "Transfer dep." rule). Same per-row rules as the
+  // Daily Cash report, read from its warehouse. The business day starts at the
+  // cutoff hour (businessDay.js); before the cutoff it spans yesterday's and
+  // today's calendar rows. Read-only helper for the Shift Worker.
+  cashInDrawer: function (outlet, now) {
+    now = now || new Date();
+    var sync = CashWarehouse.sync();
+    var from = getBusinessDateKey(now);
+    var to = CashWarehouse._dayKey_(now) || from;
+    var t = { cashSales: 0, cashExpenses: 0, cashPurchases: 0, cashDeposits: 0 };
+    CashWarehouse.dailyRows(outlet || '').forEach(function (r) {
+      if (r.date < from || r.date > to) return;
+      t.cashSales += Number(r.cashSales) || 0;
+      t.cashExpenses += Number(r.cashExpenses) || 0;
+      t.cashPurchases += Number(r.cashPurchases) || 0;
+      t.cashDeposits += Number(r.depositsTransfer) || 0;
+    });
+    return {
+      expected: Math.round(t.cashSales - t.cashExpenses - t.cashPurchases - t.cashDeposits),
+      cashSales: Math.round(t.cashSales),
+      cashExpenses: Math.round(t.cashExpenses),
+      cashPurchases: Math.round(t.cashPurchases),
+      cashDeposits: Math.round(t.cashDeposits),
+      from: from,
+      to: to,
+      stale: !sync.ok
+    };
+  },
+
   // Copilot: Cooking audit for the authenticated outlet: every sell-out of a cooked
   // product in the period, how long until the next batch was ready, customers
   // turned away meanwhile, and a suggested recook threshold per product.

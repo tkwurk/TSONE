@@ -32,6 +32,14 @@ export interface ShiftReportBundle {
   businessDate: string
   asOf: string
   expectedCash: number
+  /** What expected cash is made of: today's cash only (server-computed). */
+  expectedCashBreakdown?: {
+    cashSales: number
+    cashExpenses: number
+    cashPurchases: number
+    cashDeposits: number
+    stale?: boolean
+  }
   kitchen: ShiftKitchenItem[]
   staff: ShiftStaff[]
   todayReports: ShiftReportRow[]
@@ -58,6 +66,8 @@ export interface ShiftReportSummary {
   cashVariance: number
   kitchenItems: number
   kitchenMismatches: ShiftKitchenMismatch[]
+  /** Every kitchen line (system vs. actual), when the server sends it. */
+  kitchenDetails?: ShiftKitchenMismatch[]
   notes: string
 }
 
