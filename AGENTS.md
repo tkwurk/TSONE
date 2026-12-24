@@ -64,7 +64,7 @@ Data (Google Sheets today)            → swappable for Firestore / Postgres lat
 |---|---|---|
 | Orchestrator | Routing, workflow state, logging decisions | Business logic, data writes |
 | Sales Worker | Checkout/transaction persistence (delegates to `saveOrderSecure`) | Stock, reporting, validation |
-| Inventory Worker | Stock ledger + restock | Sales pricing, reporting |
+| Inventory Worker | Stock ledger + restock; the supplier list (`Suppliers`: contact details, active flag) that feeds the product form | Sales pricing, reporting |
 | Reporting Worker | Report/summary generation; derived report tables kept incrementally (`DailyCashWarehouse`, `WarehouseState` — see `cashWarehouse.js`) | Writing transactional data |
 | Shift Worker | Shift handover reports (`ShiftReports`): expected vs counted cash, kitchen confirmation | Stock, sales, pricing |
 | Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`) | Touching the current outlet's data, binding scripts or deploying |
@@ -85,7 +85,8 @@ calls `Repo`. Known events include `checkout.completed`, `stock.updated`,
 `push.subscribed`, `push.unsubscribed`, `push.test.requested`,
 `cooking.audit.requested`, `cash.daily.requested`,
 `report.requested`, `purchase.recorded`, `outlet.setup.requested`,
-`outlet.registry.requested`, and `outlet.registered`.
+`outlet.registry.requested`, `outlet.registered`, `supplier.list.requested`,
+and `supplier.saved`.
 Keep the `// Copilot:` intent comment above each worker method.
 
 ## Shared context object

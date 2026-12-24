@@ -4,6 +4,11 @@
  * Additive namespace that DELEGATES to the existing stock-ledger and purchase
  * logic. Nothing is rewritten; existing entry points are untouched.
  *
+ * Also owns the outlet's supplier list (Suppliers tab): Admin ▸ Suppliers adds
+ * and edits suppliers with contact details; active ones feed the product form.
+ *   supplier.list.requested → InventoryWorker.listSuppliers (admin)
+ *   supplier.saved          → InventoryWorker.saveSupplier  (admin, write via Repo)
+ *
  * Depends on existing globals: getStockTotalsForOutlet_ (stockHistory.js),
  * recordPurchaseSecure (purchases.js), isProductActive_ (products.js), Repo
  * (repo.gs), apiOk/apiFail.
@@ -258,6 +263,107 @@ var InventoryWorker = {
   },
 
   /** Case-insensitive lookup of a header-keyed field value with aliases. */
+  // Copilot: List the outlet's suppliers (Suppliers tab) with their contact
+  // details, for Admin ▸ Suppliers. Admin only.
+  listSuppliers: function (payload, ctx) {
+    requireAdmin_(payload);
+    var t = this._supplierTable_(false);
+    var f = t.fields;
+    var suppliers = t.rows.map(function (r) {
+      var get = function (k) { return f[k] ? String(r[f[k]] == null ? '' : r[f[k]]).trim() : ''; };
+      return {
+        name: get('name'), contactPerson: get('contactPerson'), phone: get('phone'), email: get('email'),
+        address: get('address'), notes: get('notes'), active: get('active').toUpperCase() !== 'N',
+        updatedBy: get('updatedBy'), updatedAt: get('updatedAt')
+      };
+    }).filter(function (s) { return s.name; });
+    suppliers.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    return apiOk({ suppliers: suppliers }, 'SUPPLIERS_OK');
+  },
+
+  // Copilot: Add a supplier, or update one (matched by name), with contact
+  // details. Admin only. Names are unique (case-insensitive) and cannot be
+  // renamed, because products refer to suppliers by name. Written through Repo
+  // under a short lock.
+  saveSupplier: function (payload, ctx) {
+    var session = requireAdmin_(payload);
+    var s = payload.supplier || {};
+    var str = function (v, max) { return (v == null ? '' : String(v)).trim().slice(0, max || 300); };
+    var name = str(s.name, 80);
+    var input = {
+      name: name, contactPerson: str(s.contactPerson, 80), phone: str(s.phone, 40), email: str(s.email, 120),
+      address: str(s.address), notes: str(s.notes), active: s.active === false ? 'N' : 'Y'
+    };
+    if (!name) return apiFail('Supplier name is required.', 'SUPPLIER_INVALID');
+    if (input.phone && !/^[0-9+()\-.\s]{3,40}$/.test(input.phone)) return apiFail('Phone may only contain numbers, spaces and + ( ) - .', 'SUPPLIER_INVALID');
+    if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) return apiFail('Email is not valid.', 'SUPPLIER_INVALID');
+    var isNew = payload.isNew === true;
+
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return apiFail('Busy, please try again.', 'SUPPLIER_BUSY');
+    try {
+      var t = this._supplierTable_(true);
+      var f = t.fields;
+      var key = name.toLowerCase();
+      var idx = -1;
+      for (var i = 0; i < t.rows.length; i++) {
+        if (String(t.rows[i][f.name] || '').trim().toLowerCase() === key) { idx = i; break; }
+      }
+      if (isNew && idx >= 0) return apiFail('A supplier named "' + name + '" already exists.', 'SUPPLIER_EXISTS');
+      if (!isNew && idx < 0) return apiFail('Supplier "' + name + '" was not found.', 'SUPPLIER_NOT_FOUND');
+
+      var row = idx >= 0 ? t.rows[idx] : {};
+      if (idx >= 0) input.name = String(row[f.name]).trim(); // keep the stored spelling: products refer to it
+      Object.keys(input).forEach(function (k) { row[f[k]] = input[k]; });
+      row[f.updatedBy] = session.username || '';
+      row[f.updatedAt] = new Date().toISOString();
+      if (idx >= 0) Repo.replaceRows('SUPPLIERS', t.rows);
+      else Repo.appendObjects('SUPPLIERS', row);
+    } finally {
+      lock.releaseLock();
+    }
+    return apiOk({ name: input.name, created: idx < 0 }, 'SUPPLIER_SAVED');
+  },
+
+  /**
+   * The Suppliers table and which header holds each field. Matches existing
+   * headers loosely (an older sheet may say "Supplier" or "Phone Number"); when
+   * `addMissing`, creates the tab or appends missing columns to its header row.
+   */
+  _supplierTable_: function (addMissing) {
+    var specs = [
+      ['name', 'Supplier Name', /^(supplier\s*name|supplier|name)$/i],
+      ['contactPerson', 'Contact Person', /^contact(\s*person|\s*name)?$/i],
+      ['phone', 'Phone', /^(phone|phone\s*number|tel|telephone|mobile|wa|whatsapp)$/i],
+      ['email', 'Email', /^e-?mail$/i],
+      ['address', 'Address', /^address$/i],
+      ['notes', 'Notes', /^notes?$/i],
+      ['active', 'Active', /^active$/i],
+      ['updatedBy', 'Updated By', /^updated\s*by$/i],
+      ['updatedAt', 'Updated At', /^updated\s*at$/i]
+    ];
+    var table = Repo.readTable('SUPPLIERS');
+    var headers = table.headers.slice();
+    var fields = {};
+    var missing = [];
+    specs.forEach(function (sp) {
+      var found = headers.filter(function (h) { return sp[2].test(h); })[0];
+      if (found) fields[sp[0]] = found;
+      else { fields[sp[0]] = sp[1]; missing.push(sp[1]); }
+    });
+    if (addMissing && missing.length) {
+      if (!headers.filter(function (h) { return h; }).length) {
+        Repo.ensureTable('SUPPLIERS', specs.map(function (sp) { return sp[1]; }));
+      } else {
+        var all = headers.concat(missing);
+        var n = all.length, col = '';
+        while (n > 0) { var m = (n - 1) % 26; col = String.fromCharCode(65 + m) + col; n = Math.floor((n - 1) / 26); }
+        Repo.updateRange('SUPPLIERS', 'A1:' + col + '1', [all]);
+      }
+    }
+    return { rows: table.rows, fields: fields };
+  },
+
   _fieldCI_: function (obj) {
     var keys = Object.keys(obj || {});
     for (var n = 1; n < arguments.length; n++) {
@@ -293,4 +399,19 @@ function inventoryListProductsTest() {
     : ('InventoryWorker.listProducts FAILED: ' + (res && res.error));
   Logger.log(msg);
   return msg;
+}
+
+/** Names of active suppliers in the Suppliers tab (for product dropdowns). Never throws. */
+function activeSupplierNames_() {
+  try {
+    var t = InventoryWorker._supplierTable_(false);
+    var f = t.fields;
+    return t.rows
+      .filter(function (r) { return String(r[f.active] || 'Y').trim().toUpperCase() !== 'N'; })
+      .map(function (r) { return String(r[f.name] || '').trim(); })
+      .filter(function (n) { return n; });
+  } catch (e) {
+    Logger.log('activeSupplierNames_: ' + e);
+    return [];
+  }
 }

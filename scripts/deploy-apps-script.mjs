@@ -15,6 +15,9 @@
  *
  *   npm run deploy AA1 script=<scriptId>   first deploy of a NEW outlet's script
  *                                          (prints the deployment ID to register)
+ *   npm run deploy AA1 script=<scriptId> deployment=<id>
+ *                                          same, but update a deployment you already
+ *                                          made in the editor (keeps its /exec URL)
  *
  * For each outlet: `clasp push --force`, then update the existing Web App
  * deployment in place (so its /exec URL never changes). If an outlet has no
@@ -167,6 +170,7 @@ async function main() {
 
   // First deploy of a new outlet: "script=<id>" (npm swallows unknown --flags).
   const scriptArg = args.find((a) => /^(--)?script=/.test(a))?.split('=')[1] || process.env.npm_config_script
+  const deploymentArg = args.find((a) => /^(--)?deployment=/.test(a))?.split("=")[1] || process.env.npm_config_deployment
 
   const pushOnly = args.includes('--push-only')
   // Keep only the last path segment: "/all" → "all". Git Bash on Windows rewrites
@@ -175,7 +179,7 @@ async function main() {
   if (scriptArg) {
     if (targets.length !== 1) fail('Give exactly one outlet name with script=<id>, e.g. npm run deploy AA1 script=1AbC…')
     if (outlets[targets[0]]) fail(`${targets[0]} is already known (scriptId ${outlets[targets[0]].scriptId}). Drop script= to update it.`)
-    outlets[targets[0]] = { scriptId: scriptArg, oneOff: true }
+    outlets[targets[0]] = { scriptId: scriptArg, deploymentId: deploymentArg || undefined, oneOff: true }
   }
   if (!targets.length) {
     fail(`Say which outlet(s) to deploy: npm run deploy /all  |  npm run deploy ${Object.keys(outlets)[0] ?? 'TS1'}\nOutlets: ${Object.keys(outlets).join(', ')}`)

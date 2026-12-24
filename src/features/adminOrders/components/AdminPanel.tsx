@@ -4,6 +4,7 @@ import { SubTabs } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { AdminOrdersPanel } from './AdminOrdersPanel'
 import { ProductsAdmin } from './ProductsAdmin'
+import { SuppliersAdmin } from './SuppliersAdmin'
 import { ChecklistDefsAdmin, ChecklistQuestionsAdmin } from './ChecklistAdmin'
 import { BomAdmin, AutomationAdmin } from './SmartPicksBomAdmin'
 import { PeopleAdmin } from './PeopleAdmin'
@@ -12,7 +13,7 @@ import { KitchenReportAdmin } from './KitchenReportAdmin'
 import { OutletSetupWizard } from './OutletSetupWizard'
 import { OutletRegistryPanel } from './OutletRegistryPanel'
 
-type Tab = 'orders' | 'products' | 'checklistdefs' | 'checklistquestions' | 'smartpicks' | 'bom' | 'people' | 'printer' | 'kitchen' | 'setup'
+type Tab = 'orders' | 'products' | 'suppliers' | 'checklistdefs' | 'checklistquestions' | 'smartpicks' | 'bom' | 'people' | 'printer' | 'kitchen' | 'setup'
 
 /** Admin panel — mirrors ui_adminOrders.html's 8 sub-tabs. */
 export function AdminPanel({ auth }: { auth: AuthContext }) {
@@ -28,6 +29,7 @@ export function AdminPanel({ auth }: { auth: AuthContext }) {
         tabs={[
           { id: 'orders', label: `📋 ${t('adm.orders')}` },
           { id: 'products', label: `📦 ${t('adm.products')}` },
+          { id: 'suppliers', label: `🚚 ${t('sup.tab')}` },
           { id: 'checklistdefs', label: `📁 ${t('adm.checklists')}` },
           { id: 'checklistquestions', label: `❓ ${t('adm.questions')}` },
           { id: 'smartpicks', label: `⚙️ ${t('adm.automation')}` },
@@ -40,6 +42,7 @@ export function AdminPanel({ auth }: { auth: AuthContext }) {
       />
       {tab === 'orders' && <AdminOrdersPanel auth={auth} />}
       {tab === 'products' && <ProductsAdmin auth={auth} />}
+      {tab === 'suppliers' && <SuppliersAdmin auth={auth} />}
       {tab === 'checklistdefs' && (
         <ChecklistDefsAdmin
           auth={auth}

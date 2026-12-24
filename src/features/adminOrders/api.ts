@@ -262,3 +262,23 @@ export async function checkOutletDeployment(deploymentId: string): Promise<boole
 /** Must be sent while signed in to the registry outlet: the registry lives in its sheet. */
 export const registerOutlet = (p: { name: string; scriptId: string; deploymentId: string; active?: boolean }, auth: AuthContext) =>
   api.registerOutlet<RegisteredOutlet & { active: boolean; updated: boolean }>(p, auth)
+
+// ---------- Suppliers ----------
+export interface Supplier {
+  name: string
+  contactPerson: string
+  phone: string
+  email: string
+  address: string
+  notes: string
+  active: boolean
+  updatedBy?: string
+  updatedAt?: string
+}
+export const fetchSuppliers = async (auth: AuthContext): Promise<{ ok: boolean; error: string | null; suppliers: Supplier[] }> => {
+  const r = await api.suppliers<{ suppliers?: Supplier[] }>(auth)
+  return { ok: r.success, error: r.error ?? null, suppliers: r.data?.suppliers ?? [] }
+}
+/** `isNew` adds a supplier (name must be unused); otherwise updates the one with that name. */
+export const saveSupplier = (supplier: Supplier, isNew: boolean, auth: AuthContext) =>
+  api.saveSupplier<{ name: string; created: boolean }>({ supplier, isNew }, auth)

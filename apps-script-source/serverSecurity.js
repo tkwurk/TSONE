@@ -289,7 +289,9 @@ function getProductsForAdminSecure(params) {
     if (!sheet) return { success: false, error: 'Products sheet not found.' };
 
     var data = sheet.getDataRange().getValues();
-    if (data.length < 2) return { success: true, products: [], categories: [], navCategories: [], suppliers: [] };
+    // Suppliers added in Admin ▸ Suppliers appear in the product form even before any product uses them.
+    var registeredSuppliers = typeof activeSupplierNames_ === 'function' ? activeSupplierNames_() : [];
+    if (data.length < 2) return { success: true, products: [], categories: [], navCategories: [], suppliers: registeredSuppliers.slice().sort() };
 
     var headers = data[0].map(function(h) { return h.toString().trim(); });
     var catIdx  = headers.findIndex(function(h) { return h.toUpperCase() === 'CATEGORY'; });
@@ -298,6 +300,7 @@ function getProductsForAdminSecure(params) {
 
     var products = [];
     var catSet = {}, navSet = {}, supSet = {};
+    registeredSuppliers.forEach(function(n) { supSet[n] = true; });
 
     for (var i = 1; i < data.length; i++) {
       var row = data[i];

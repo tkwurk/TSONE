@@ -129,6 +129,10 @@ export const api = {
     callOrchestratedStep<T>('outlet.setup.requested', 'outletSetup', payload, auth),
   registerOutlet: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>
     callOrchestratedStep<T>('outlet.registered', 'outletRegister', payload, auth),
+  suppliers: <T = unknown>(auth?: AuthContext) =>
+    callOrchestratedStep<T>('supplier.list.requested', 'supplierList', {}, auth),
+  saveSupplier: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>
+    callOrchestratedStep<T>('supplier.saved', 'supplierSave', payload, auth),
   products: <T = unknown>(payload: ApiPayload = {}, auth?: AuthContext) =>
     callApi<T>('catalog.requested', payload, auth),
   login: <T = unknown>(payload: ApiPayload) => callApi<T>('auth.login', payload),
