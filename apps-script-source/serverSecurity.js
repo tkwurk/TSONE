@@ -330,9 +330,20 @@ function getProductsForAdminSecure(params) {
   }
 }
 
+/** Product code from CATEGORY (or TYPE) + NAME, e.g. "DRINKS_ICED_TEA". */
+function generateProductCode_(product) {
+  var slug = function (v) { return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, ''); };
+  var name = slug(product.NAME);
+  if (!name) return '';
+  var prefix = slug(product.CATEGORY) || slug(product.TYPE);
+  return prefix ? prefix + '_' + name : name;
+}
+
 /**
  * Secure function to save (create) a new product row in the Products sheet.
- * Validates uniqueness of PRODUCTCODE before inserting.
+ * PRODUCTCODE is always generated here (CATEGORY or TYPE + NAME, e.g.
+ * "DRINKS_ICED_TEA"); a code sent by the client is ignored, so users cannot
+ * choose or change product codes. Validates uniqueness before inserting.
  * Requires admin tab permission.
  */
 function saveProductSecure(params) {
@@ -340,6 +351,13 @@ function saveProductSecure(params) {
     var session = requireAdmin_(params);
     var product = params.product;
     if (!product) return apiFail('No product data provided.', 'PRODUCT_INVALID');
+    // Never trust a client-sent code: drop every PRODUCTCODE-like key, then generate it.
+    Object.keys(product).forEach(function (k) {
+      if (k.replace(/\s+/g, '').toUpperCase() === 'PRODUCTCODE') delete product[k];
+    });
+    if (!String(product.NAME || '').trim()) return apiFail('Product name is required.', 'PRODUCT_INVALID');
+    product.PRODUCTCODE = generateProductCode_(product);
+    if (!product.PRODUCTCODE) return apiFail('Product name must contain letters or numbers.', 'PRODUCT_INVALID');
 
     var sheet = getGlobalSpreadsheet().getSheetByName(SHEETS.PRODUCTS);
     if (!sheet) return apiFail('Products sheet not found.', 'PRODUCTS_SHEET_MISSING');

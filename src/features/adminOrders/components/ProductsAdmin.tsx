@@ -83,7 +83,7 @@ function Browse({
       (p) =>
         s(p.TYPE) === type &&
         (showInactive || yn(p.ACTIVE) || s(p.ACTIVE) === '') &&
-        (!ql || s(p.NAME).toLowerCase().includes(ql) || s(p.PRODUCTCODE).toLowerCase().includes(ql) || s(p.CATEGORY).toLowerCase().includes(ql)),
+        (!ql || s(p.NAME).toLowerCase().includes(ql) || s(p.CATEGORY).toLowerCase().includes(ql)),
     )
   }, [products, type, q, showInactive])
 
@@ -132,7 +132,6 @@ function Browse({
         rowKey={(r) => s(r.PRODUCTCODE) || s(r.NAME)}
         empty={t('purch.noProducts')}
         columns={[
-          { key: 'PRODUCTCODE', label: t('adm.code'), render: (r) => <code>{s(r.PRODUCTCODE)}</code> },
           {
             key: 'NAME',
             label: t('purch.product'),
@@ -193,13 +192,6 @@ function Browse({
   )
 }
 
-const slug = (v: string) =>
-  v
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 40)
-
 function Create({
   auth,
   bundle,
@@ -222,7 +214,6 @@ function Create({
     OUTLET: auth.outlet ?? '',
     PRICE: '',
     BUYPRICE: '',
-    PRODUCTCODE: '',
     SELLUNIT: '',
     BUYUNIT: '',
     'BUYUNIT SIZE': '',
@@ -241,13 +232,13 @@ function Create({
   const [saving, setSaving] = useState(false)
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }))
   const sell = f.TYPE === 'Sell'
-  const code = f.PRODUCTCODE || (f.NAME ? `${slug(f.CATEGORY || f.TYPE)}_${slug(f.NAME)}` : '')
   const buyProducts = bundle.products.filter((p) => s(p.TYPE) === 'Buy' && (yn(p.ACTIVE) || s(p.ACTIVE) === ''))
 
   const submit = async () => {
     if (!f.NAME.trim() || !f.CATEGORY.trim()) return setMsg({ tone: 'error', text: t('adm.needNameCategory') })
     setSaving(true)
-    const product: Record<string, string> = { ...f, PRODUCTCODE: code }
+    // The server generates PRODUCTCODE; the client never sends or shows it.
+    const product: Record<string, string> = { ...f }
     if (sell) {
       product.BUYPRICE = ''
       product.BUYUNIT = ''
@@ -262,7 +253,7 @@ function Create({
     const r = await saveProduct(product, auth)
     setSaving(false)
     if (r.ok) {
-      setMsg({ tone: 'info', text: `${t('adm.productCreated')} — ${code}` })
+      setMsg({ tone: 'info', text: `${t('adm.productCreated')} — ${f.NAME.trim()}` })
       onSaved()
     } else setMsg({ tone: 'error', text: r.error ?? '' })
   }
@@ -286,9 +277,6 @@ function Create({
         </Field>
         <Field label={t('kitchen.product')}>
           <TextInput value={f.NAME} onChange={(e) => set('NAME', e.target.value)} />
-        </Field>
-        <Field label={t('adm.code')}>
-          <TextInput value={code} onChange={(e) => set('PRODUCTCODE', slug(e.target.value))} placeholder="AUTO" />
         </Field>
       </FormRow>
       <FormRow>
@@ -355,7 +343,7 @@ function Create({
             <option value="">—</option>
             {buyProducts.map((p) => (
               <option key={s(p.PRODUCTCODE)} value={s(p.PRODUCTCODE)}>
-                {s(p.NAME)} ({s(p.PRODUCTCODE)})
+                {s(p.NAME)}{s(p.CATEGORY) ? ` · ${s(p.CATEGORY)}` : ''}
               </option>
             ))}
           </Select>
