@@ -1,5 +1,5 @@
-import { callPositional, callSecure, rpc } from '@/services/api'
-import type { AuthContext } from '@/services/api'
+import { callApi, callPositional, callSecure, rpc } from '@/services/api'
+import type { ApiEnvelope, AuthContext } from '@/services/api'
 
 const parseMaybeJson = <T,>(d: unknown): T | null => {
   if (d == null) return null
@@ -91,6 +91,8 @@ export interface SalesSummary {
   missedOrdersTotal: number
 }
 export interface OrderLine {
+  /** Orders sheet row (from the server), used to identify the line when changing payment. */
+  rowIndex?: number
   orderNumber?: string
   /** Backend sends `timestamp` (ISO); `time` kept for legacy callers. */
   timestamp?: string
@@ -108,6 +110,31 @@ export interface OrderLine {
   payment?: string
   username?: string
   [k: string]: unknown
+}
+
+export interface OrderPaymentChange {
+  orderNumber: string
+  method: string
+  lines: number
+  total: number
+  deposited: number
+  discountMoved: boolean
+}
+
+/** Switch a today's Cash order (all its lines) to another payment method; the server validates and writes. */
+export async function changeOrderPayment(
+  auth: AuthContext,
+  line: Pick<OrderLine, 'rowIndex' | 'orderNumber'>,
+  method: string,
+): Promise<OrderPaymentChange> {
+  const res = await callApi<{ steps: { orderPayment: ApiEnvelope<OrderPaymentChange> } }>(
+    'order.payment.changed',
+    { rowIndex: line.rowIndex, orderNumber: line.orderNumber, method },
+    auth,
+  )
+  const step = res.data?.steps?.orderPayment
+  if (!res.success || !step?.success || !step.data) throw new Error(step?.error || res.error || 'Unable to change the payment method.')
+  return step.data
 }
 
 export async function fetchSalesSummary(date: string, auth: AuthContext): Promise<SalesSummary | null> {

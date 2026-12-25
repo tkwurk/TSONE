@@ -1,12 +1,20 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addDays, fmtTimeOnly, localDate } from '@/lib/dates'
 import type { AuthContext } from '@/services/api'
-import { Button, CsvExportButton, DataTable, Field, FormRow, Notice, Panel, Stats, SubTabs, TextInput } from '@/components/ui'
+import { Button, CsvExportButton, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs, TextInput } from '@/components/ui'
+import { fetchPaymentMethods } from '@/features/checkout/api'
+import type { PaymentMethod } from '@/features/checkout/types'
+import './salesReport.css'
 import { useI18n } from '@/i18n'
-import { fetchOrderLines, fetchSalesSummary, formatSalesReportForWhatsApp, openWhatsAppWithMessage, salesKeyFigures, type OrderLine, type SalesSummary } from '../reportsApi'
+import { changeOrderPayment, fetchOrderLines, fetchSalesSummary, formatSalesReportForWhatsApp, openWhatsAppWithMessage, salesKeyFigures, type OrderLine, type SalesSummary } from '../reportsApi'
 
 type View = 'products' | 'lines'
 const today = () => localDate()
+/** "251225-0012-003" → "251225-0012" (all lines of one checkout share it). */
+const baseOrder = (n: unknown) => String(n ?? '').replace(/-\d{3}$/, '')
+const isCash = (p: unknown) => /^(cash|tunai)$/i.test(String(p ?? '').trim())
+/** Methods a Cash order can be switched to (the server re-checks). */
+const switchable = (m: PaymentMethod) => !/^(cash|tunai|partial|split|free)$/i.test(m.name.trim())
 
 /** Daily sales — mirrors ui_showSalesSummary.html / ui_index.html (getSalesSummaryByDate + getOrderLinesByDate). */
 export function SalesReportPanel({ auth }: { auth: AuthContext }) {
@@ -19,6 +27,54 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [productSearch, setProductSearch] = useState('')
+  const [selected, setSelected] = useState<OrderLine | null>(null)
+  const [methods, setMethods] = useState<PaymentMethod[] | null>(null)
+  const [changeTo, setChangeTo] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null)
+  const isToday = date === today()
+  const orderLines = selected ? lines.filter((l) => baseOrder(l.orderNumber) === baseOrder(selected.orderNumber)) : []
+  const orderTotal = orderLines.reduce((sum, l) => sum + (Number(l.lineTotal ?? l.total) || 0), 0)
+
+  const openLine = (line: OrderLine) => {
+    setMsg(null)
+    if (!isCash(line.payment)) {
+      setSelected(null)
+      setMsg({ tone: 'warn', text: `${t('sales.clickToChange')} (${line.payment || '—'})` })
+      return
+    }
+    setSelected(line)
+    setChangeTo('')
+    if (!methods) {
+      fetchPaymentMethods(auth).then((list) => {
+        const options = (list ?? []).filter(switchable)
+        setMethods(options)
+        setChangeTo((current) => current || options[0]?.name || '')
+      })
+    } else {
+      setChangeTo(methods[0]?.name ?? '')
+    }
+  }
+
+  const savePayment = async () => {
+    if (!selected || !changeTo) return
+    setSaving(true)
+    setMsg(null)
+    try {
+      const r = await changeOrderPayment(auth, selected, changeTo)
+      const fill = (key: string, vars: Record<string, string>) =>
+        Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), t(key))
+      let text = fill('sales.paymentChanged', { order: r.orderNumber, lines: String(r.lines), total: fmtMoney(r.total), method: r.method })
+      if (r.deposited > 0) text += ' ' + fill('sales.depositAdded', { method: r.method, amount: fmtMoney(r.deposited) })
+      setMsg({ tone: 'info', text })
+      setSelected(null)
+      load()
+    } catch (err) {
+      setMsg({ tone: 'error', text: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -156,11 +212,53 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
           )}
         </div>
       )}
+      {view === 'lines' && isToday && <p className="muted">{t('sales.clickToChange')}</p>}
+      {view === 'lines' && msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      {view === 'lines' && selected && isToday && (
+        <section className="sales-payment-editor" aria-label={t('sales.changePayment')}>
+          <h3>{t('sales.changePayment')}</h3>
+          <p>
+            <strong>{t('sales.order')} {baseOrder(selected.orderNumber)}</strong>
+            {' · '}{fmtTimeOnly(selected.timestamp ?? selected.time)}
+            {' · '}{fmtMoney(orderTotal)}
+            {' · '}{t('checkout.payment')}: <strong>{selected.payment}</strong>
+          </p>
+          <ul className="sales-payment-editor__lines">
+            {orderLines.map((l) => (
+              <li key={String(l.rowIndex ?? l.orderNumber)}>
+                {fmtNum(Number(l.qty) || 0)} × {String(l.productName ?? l.product ?? l.name ?? '')} — {fmtMoney(Number(l.lineTotal ?? l.total) || 0)}
+              </li>
+            ))}
+          </ul>
+          <p className="muted">{t('sales.wholeOrder')}</p>
+          {methods === null ? (
+            <p className="muted">{t('common.loading')}</p>
+          ) : methods.length === 0 ? (
+            <Notice tone="warn">{t('sales.noMethods')}</Notice>
+          ) : (
+            <FormRow>
+              <Field label={t('sales.changeTo')}>
+                <Select value={changeTo} onChange={(e) => setChangeTo(e.target.value)} disabled={saving}>
+                  {methods.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+                </Select>
+              </Field>
+            </FormRow>
+          )}
+          <div className="actions">
+            <Button onClick={savePayment} disabled={saving || !changeTo}>
+              {saving ? t('common.loading') : t('common.save')}
+            </Button>
+            <Button variant="ghost" onClick={() => setSelected(null)} disabled={saving}>{t('common.cancel')}</Button>
+          </div>
+        </section>
+      )}
       {view === 'lines' && (
         <DataTable
           exportName="sales-lines"
           rows={lines as unknown as Record<string, unknown>[]}
-          rowKey={(_, i) => String(i)}
+          rowKey={(r, i) => String(r.rowIndex ?? i)}
+          onRowClick={isToday ? (r) => openLine(r as OrderLine) : undefined}
+          activeRowKey={selected?.rowIndex != null ? String(selected.rowIndex) : undefined}
           empty={loading ? t('common.loading') : t('sales.none')}
           defaultSort={{ key: 'time', dir: 'asc' }}
           filterable

@@ -63,7 +63,7 @@ Data (Google Sheets today)            → swappable for Firestore / Postgres lat
 | Agent | Owns | MUST NOT do |
 |---|---|---|
 | Orchestrator | Routing, workflow state, logging decisions | Business logic, data writes |
-| Sales Worker | Checkout/transaction persistence (delegates to `saveOrderSecure`) | Stock, reporting, validation |
+| Sales Worker | Checkout/transaction persistence (delegates to `saveOrderSecure`); switching a today's Cash order to another payment method (with its auto-deposits and discount expense) | Stock, reporting, validation |
 | Inventory Worker | Stock ledger + restock; the supplier list (`Suppliers`: contact details, active flag) that feeds the product form; moving a purchase line to another Expense/Investment account | Sales pricing, reporting |
 | Reporting Worker | Report/summary generation; derived report tables kept incrementally (`DailyCashWarehouse`, `WarehouseState` — see `cashWarehouse.js`) | Writing transactional data |
 | Shift Worker | Shift handover reports (`ShiftReports`): expected vs counted cash, kitchen confirmation | Stock, sales, pricing |
@@ -86,7 +86,7 @@ calls `Repo`. Known events include `checkout.completed`, `stock.updated`,
 `cooking.audit.requested`, `cash.daily.requested`,
 `report.requested`, `purchase.recorded`, `outlet.setup.requested`,
 `outlet.registry.requested`, `outlet.registered`, `supplier.list.requested`,
-`supplier.saved`, and `purchase.account.changed`.
+`supplier.saved`, `purchase.account.changed`, and `order.payment.changed`.
 Keep the `// Copilot:` intent comment above each worker method.
 
 ## Shared context object
