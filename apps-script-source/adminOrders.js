@@ -348,6 +348,37 @@ function orderHasLinkedDeposit_(baseOrderNumber) {
   return false;
 }
 
+/**
+ * Which Deposits rows change when one line of an order is deleted while other
+ * lines remain. Pure. A normal line takes its own deposit with it; a split line
+ * lowers each online deposit of the order by the line's share (Split Detail).
+ * @return {{updates: Array<{row: number, amount: number}>, unmatched: string[]}} amount 0 = remove the row
+ */
+function planDepositDelete_(depositData, line, autoDeposits) {
+  if (!isPartialPaymentLabel_(line.payment)) {
+    if (isCashLikePaymentMethodName_(line.payment)) return { updates: [], unmatched: [] };
+    return planDepositEdits_(depositData, [{
+      orderNumber: line.orderNumber, payment: line.payment, oldAmount: Number(line.total) || 0, newAmount: 0
+    }], autoDeposits);
+  }
+  var updates = [];
+  var missing = false;
+  orderPaymentLegs_(line.payment, line.detail, line.total).forEach(function(leg) {
+    if (isCashLikePaymentMethodName_(leg.method) || !autoDeposits(leg.method)) return;
+    var found = null;
+    for (var d = 1; d < depositData.length && !found; d++) {
+      var numbers = String(depositData[d][3] || '').split(',').map(function(n) { return n.trim(); });
+      if (numbers.indexOf(line.orderNumber) >= 0 &&
+          String(depositData[d][6] || '').trim().toLowerCase() === leg.method.toLowerCase()) {
+        found = { row: d + 1, amount: Number(depositData[d][1]) || 0 };
+      }
+    }
+    if (found && found.amount >= leg.amount) updates.push({ row: found.row, amount: found.amount - leg.amount });
+    else missing = true;
+  });
+  return { updates: updates, unmatched: missing ? [line.orderNumber] : [] };
+}
+
 function deleteOrderData(params) {
   try {
     requireAdminOrdersSession_(params);
@@ -416,6 +447,7 @@ function deleteOrderData(params) {
 
     // Delete the order row
     ordersSheet.deleteRow(rowIndex);
+    let depositsToCheck = [];
 
     // Cascade delete: remove associated deposits and discount expense when all items of the order are gone
     if (baseOrderNumber) {
@@ -431,7 +463,25 @@ function deleteOrderData(params) {
           }
         }
 
-        // Only clean up deposits and expense when the last item of the order is deleted
+        // Other lines remain: only this line's money leaves Deposits.
+        if (hasRemainingItems) {
+          depositsToCheck = [String(orderNumber)]; // until the update below has succeeded
+          const lineDeposits = getGlobalSpreadsheet().getSheetByName(SHEETS.DEPOSITS);
+          const plan = lineDeposits ? planDepositDelete_(lineDeposits.getDataRange().getValues(), {
+            orderNumber: String(orderNumber).trim(),
+            payment: rowData[5],
+            detail: splitCol >= 0 ? rowData[splitCol] : '',
+            total: rowData[6]
+          }, function(method) { return paymentMethodHasAutoDeposit_(method); }) : { updates: [], unmatched: [] };
+          // Bottom up, so removing a row does not shift the next one.
+          plan.updates.sort(function(a, b) { return b.row - a.row; }).forEach(function(u) {
+            if (u.amount > 0) lineDeposits.getRange(u.row, 2).setValue(u.amount); // Column B = Amount
+            else lineDeposits.deleteRow(u.row);
+          });
+          depositsToCheck = plan.unmatched;
+        }
+
+        // The rest of the deposits and the expense go when the last item of the order is deleted
         if (!hasRemainingItems) {
           // Delete all matching deposits (note contains the base order number)
           const depositsSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.DEPOSITS);
@@ -472,7 +522,8 @@ function deleteOrderData(params) {
       deletedRowIndex: rowIndex,
       orderNumber: params.orderNumber,
       hadLinkedDiscount: hasLinkedDiscount,
-      discountNote: discountNote
+      discountNote: discountNote,
+      depositsToCheck: depositsToCheck
     };
 
   } catch (error) {
@@ -482,6 +533,48 @@ function deleteOrderData(params) {
       error: error.message
     };
   }
+}
+
+/**
+ * Which Deposits rows change when order lines are edited. Pure.
+ * Checkout writes one deposit per line, but every one of them notes ALL line
+ * numbers of the order, so the line's own deposit is the one holding its old total.
+ * @param {Array[]} depositData Deposits values incl. header (B = amount, D = note)
+ * @param {Array<{orderNumber, payment, oldAmount, newAmount}>} edits
+ * @param {function(string): boolean} autoDeposits does this payment method record deposits?
+ * @return {{updates: Array<{row: number, amount: number}>, unmatched: string[]}}
+ *   row is the 1-based sheet row; unmatched = order lines to check by hand.
+ */
+function planDepositEdits_(depositData, edits, autoDeposits) {
+  var amounts = {}; // row → new amount
+  var claimed = {}; // rows already given to a line in this save
+  var unmatched = [];
+  edits.forEach(function(edit) {
+    if (!edit.orderNumber || edit.oldAmount === edit.newAmount) return;
+    var rows = [];
+    for (var d = 1; d < depositData.length; d++) {
+      var numbers = String(depositData[d][3] || '').split(',').map(function(n) { return n.trim(); });
+      if (numbers.indexOf(edit.orderNumber) >= 0) {
+        rows.push({ row: d + 1, amount: Number(depositData[d][1]) || 0, lines: numbers.length });
+      }
+    }
+    var own = rows.filter(function(r) { return !claimed[r.row] && r.amount === edit.oldAmount; })[0];
+    if (!own && rows.length === 1 && rows[0].lines === 1) own = rows[0];
+    if (own) {
+      claimed[own.row] = true;
+      amounts[own.row] = edit.newAmount;
+    } else if (rows.length === 1 && !claimed[rows[0].row]) {
+      // Older orders: one deposit for the whole order. Move it by the difference.
+      var current = amounts[rows[0].row] !== undefined ? amounts[rows[0].row] : rows[0].amount;
+      amounts[rows[0].row] = current + edit.newAmount - edit.oldAmount;
+    } else if (rows.length || autoDeposits(edit.payment)) {
+      unmatched.push(edit.orderNumber);
+    }
+  });
+  return {
+    updates: Object.keys(amounts).map(function(row) { return { row: Number(row), amount: amounts[row] }; }),
+    unmatched: unmatched
+  };
 }
 
 /**
@@ -512,6 +605,7 @@ function bulkUpdateOrders(params) {
     var updated = 0;
     var errors = [];
     var depositsToUpdate = []; // Track deposit updates
+    var depositsToCheck = []; // Orders whose deposit could not be matched safely
 
     for (var c = 0; c < changes.length; c++) {
       var ch = changes[c];
@@ -519,28 +613,31 @@ function bulkUpdateOrders(params) {
         var row = ch.rowIndex;
         if (row < 2) continue;
 
-        var oldQty = ordersSheet.getRange(row, COL_QTY).getValue();
-        var orderNumber = ordersSheet.getRange(row, COL_ORDER_NUMBER).getValue();
-        var payment = ordersSheet.getRange(row, COL_PAYMENT).getValue();
+        var before = ordersSheet.getRange(row, 1, 1, COL_TOTAL).getValues()[0];
+        var orderNumber = before[COL_ORDER_NUMBER - 1];
+        var payment = before[COL_PAYMENT - 1];
 
         if (ch.qty !== undefined) {
           ordersSheet.getRange(row, COL_QTY).setValue(ch.qty);
-
-          // If non-cash payment, track deposit update. Split orders keep their online
-          // deposits as paid; the difference is cash (orderPaymentLegs_).
-          if (payment && payment.toString().toLowerCase() !== 'cash' && !isPartialPaymentLabel_(payment)) {
-            var newAmount = (Number(ch.qty) || 0) * (Number(ch.price || ordersSheet.getRange(row, COL_PRICE).getValue()) || 0);
-            depositsToUpdate.push({
-              orderNumber: String(orderNumber || '').trim(),
-              newAmount: newAmount
-            });
-          }
         }
         if (ch.price !== undefined) {
           ordersSheet.getRange(row, COL_PRICE).setValue(ch.price);
         }
         if (ch.total !== undefined) {
           ordersSheet.getRange(row, COL_TOTAL).setValue(ch.total);
+        }
+
+        // Non-cash line: its deposit follows the new line total. Split orders keep their
+        // online deposits as paid; the difference is cash (orderPaymentLegs_).
+        if (payment && !isCashLikePaymentMethodName_(payment) && !isPartialPaymentLabel_(payment)) {
+          var newQty = ch.qty !== undefined ? ch.qty : before[COL_QTY - 1];
+          var newPrice = ch.price !== undefined ? ch.price : before[COL_PRICE - 1];
+          depositsToUpdate.push({
+            orderNumber: String(orderNumber || '').trim(),
+            payment: payment,
+            oldAmount: Number(before[COL_TOTAL - 1]) || 0,
+            newAmount: (Number(newQty) || 0) * (Number(newPrice) || 0)
+          });
         }
         updated++;
       } catch (rowErr) {
@@ -554,30 +651,18 @@ function bulkUpdateOrders(params) {
         var depositsSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.DEPOSITS);
         if (depositsSheet) {
           var depositData = depositsSheet.getDataRange().getValues();
-          var depositUpdates = {};
-
-          for (var d = 1; d < depositData.length; d++) {
-            var depositNote = String(depositData[d][3] || '').trim(); // Column D = Note
-
-            for (var du = 0; du < depositsToUpdate.length; du++) {
-              if (depositNote.indexOf(depositsToUpdate[du].orderNumber) >= 0) {
-                // This deposit is for an order we're updating
-                depositUpdates[d + 1] = depositsToUpdate[du].newAmount; // 1-based row
-              }
-            }
-          }
-
-          // Apply deposit updates
-          for (var rowToUpdate in depositUpdates) {
-            depositsSheet.getRange(Number(rowToUpdate), 2).setValue(depositUpdates[rowToUpdate]); // Column B = Amount
-          }
-
-          if (Object.keys(depositUpdates).length > 0) {
-            Logger.log('bulkUpdateOrders: Updated ' + Object.keys(depositUpdates).length + ' deposit amounts');
-          }
+          var plan = planDepositEdits_(depositData, depositsToUpdate, function(method) {
+            return paymentMethodHasAutoDeposit_(method);
+          });
+          depositsToCheck = plan.unmatched;
+          plan.updates.forEach(function(u) {
+            depositsSheet.getRange(u.row, 2).setValue(u.amount); // Column B = Amount
+          });
+          Logger.log('bulkUpdateOrders: Updated ' + plan.updates.length + ' deposit amounts');
         }
       } catch (depositErr) {
         Logger.log('bulkUpdateOrders: Warning - failed to update deposits: ' + depositErr.toString());
+        depositsToCheck = depositsToUpdate.map(function(u) { return u.orderNumber; });
       }
     }
 
@@ -585,7 +670,8 @@ function bulkUpdateOrders(params) {
       success: true,
       updated: updated,
       total: changes.length,
-      errors: errors
+      errors: errors,
+      depositsToCheck: depositsToCheck
     };
   } catch (error) {
     Logger.log('bulkUpdateOrders error: ' + error.toString());

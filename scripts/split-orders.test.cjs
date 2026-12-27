@@ -8,7 +8,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const { test } = require('node:test')
 
-const FILES = ['config.js', 'utils.js', 'accounts.js', 'splitPayments.js', 'orders.js', 'cashManagement.js', 'cashDailyReport.js', 'cashWarehouse.js', 'salesReports.js', 'adminOrders.js', 'spreadsheetAppAdapter.gs', 'repo.gs', 'reportingWorker.gs']
+const FILES = ['config.js', 'utils.js', 'accounts.js', 'splitPayments.js', 'orders.js', 'cashManagement.js', 'cashDailyReport.js', 'cashWarehouse.js', 'salesReports.js', 'adminOrders.js', 'depositCheck.js', 'spreadsheetAppAdapter.gs', 'repo.gs', 'reportingWorker.gs']
 const src = (f) => readFileSync(path.join(__dirname, '..', 'apps-script-source', f), 'utf8')
 const plain = (x) => JSON.parse(JSON.stringify(x))
 const colNo = (s) => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0)
@@ -172,8 +172,9 @@ test('admin quantity edit: the QRIS deposit stays, the difference is cash', () =
 test('admin can delete a split order line by line; its deposit goes with the last line', () => {
   const s = setup()
   s.checkout({ payment: 'cash', items: [item(70000), item(30000)], paymentSplits: split(['Cash', 40000, false], ['QRIS', 60000, true]) })
-  assert.equal(s.ctx.deleteOrderData({ rowIndex: 2 }).success, true)
-  assert.equal(s.deposits.rows.length, 2)
+  assert.deepEqual(plain(s.ctx.deleteOrderData({ rowIndex: 2 }).depositsToCheck), [])
+  assert.deepEqual(s.deposits.rows.slice(1).map((r) => r[1]), [30000]) // the deleted line's 30k QRIS share left
+  everyReport(s.reports(), 0)
   assert.equal(s.ctx.deleteOrderData({ rowIndex: 2 }).success, true)
   assert.equal(s.deposits.rows.length, 1)
   // Old partial orders without detail stay protected.
@@ -186,4 +187,109 @@ test('if the detail column cannot be added the sale is still saved, as Cash like
   s.checkout({ payment: 'cash', items: [item(100000)], paymentSplits: split(['Cash', 40000, false], ['QRIS', 60000, true]) })
   assert.equal(s.orders.rows[1][5], 'cash')
   assert.equal(s.deposits.rows.length, 2)
+})
+
+const depositAmounts = (s) => s.deposits.rows.slice(1).map((r) => r[1])
+const edit = (s, ...changes) => {
+  const r = s.ctx.bulkUpdateOrders({ changes: changes.map(([rowIndex, qty, price]) => ({ rowIndex, qty, price, total: qty * price })) })
+  assert.equal(r.success, true, r.error)
+  return plain(r.depositsToCheck)
+}
+const qris = (s, ...items) => s.checkout({ payment: 'QRIS', autoDeposit: true, items })
+
+test('QRIS order with several lines: an edit changes only that line\'s deposit', () => {
+  const s = setup()
+  qris(s, item(10000), item(20000), item(30000))
+  qris(s, item(20000)) // another order with the same amount
+  assert.deepEqual(edit(s, [3, 2, 20000]), [])
+  assert.deepEqual(depositAmounts(s), [10000, 40000, 30000, 20000])
+  everyReport(s.reports(), 0)
+})
+
+test('several lines edited in one save, equal amounts, and a price set to 0', () => {
+  const s = setup()
+  qris(s, item(10000), item(10000), item(20000))
+  assert.deepEqual(edit(s, [2, 2, 10000], [3, 3, 10000], [4, 1, 0]), [])
+  assert.deepEqual(depositAmounts(s), [20000, 30000, 0])
+  everyReport(s.reports(), 0)
+})
+
+test('one old deposit for the whole order moves by the difference', () => {
+  const s = setup()
+  qris(s, item(10000), item(20000))
+  s.deposits.rows.splice(2, 1)
+  s.deposits.rows[1][1] = 30000
+  assert.deepEqual(edit(s, [2, 2, 10000], [3, 2, 20000]), [])
+  assert.deepEqual(depositAmounts(s), [60000])
+})
+
+test('a deposit that matches no line is left alone and reported', () => {
+  const s = setup()
+  qris(s, item(10000), item(20000))
+  s.deposits.rows[1][1] = 77 // already wrong, e.g. from the old bug
+  assert.deepEqual(edit(s, [2, 2, 10000]), [s.orders.rows[1][1]])
+  assert.deepEqual(depositAmounts(s), [77, 20000])
+})
+
+test('cash and free orders have no deposit: nothing changes, nothing to check', () => {
+  const s = setup()
+  s.checkout({ payment: 'Cash', items: [item(10000)] })
+  s.checkout({ payment: 'Free', autoDeposit: false, items: [item(10000)] })
+  assert.deepEqual(edit(s, [2, 2, 10000], [3, 2, 10000]), [])
+  assert.deepEqual(depositAmounts(s), [])
+})
+
+const del = (s, rowIndex) => {
+  const r = s.ctx.deleteOrderData({ rowIndex })
+  assert.equal(r.success, true, r.error)
+  return plain(r.depositsToCheck)
+}
+
+test('deleting one line of a QRIS order removes only that line\'s deposit', () => {
+  const s = setup()
+  qris(s, item(10000), item(20000), item(30000))
+  qris(s, item(20000))
+  assert.deepEqual(del(s, 3), [])
+  assert.deepEqual(depositAmounts(s), [10000, 30000, 20000])
+  everyReport(s.reports(), 0)
+  assert.deepEqual(edit(s, [3, 2, 30000]), []) // a remaining line can still be edited
+  assert.deepEqual(depositAmounts(s), [10000, 60000, 20000])
+  del(s, 2); del(s, 2)
+  assert.deepEqual(depositAmounts(s), [20000]) // the other order is untouched
+})
+
+test('deleting a line: unmatched deposits are reported, cash and free orders need nothing', () => {
+  const s = setup()
+  qris(s, item(10000), item(20000))
+  s.deposits.rows[1][1] = 77
+  const number = s.orders.rows[1][1]
+  assert.deepEqual(del(s, 2), [number])
+  assert.deepEqual(depositAmounts(s), [77, 20000])
+  const c = setup()
+  c.checkout({ payment: 'Cash', items: [item(1000), item(2000)] })
+  c.checkout({ payment: 'Free', autoDeposit: false, items: [item(1000), item(2000)] })
+  assert.deepEqual([del(c, 4), del(c, 2)], [[], []])
+})
+
+test('deposit check: lists only orders whose deposits are wrong, and writes nothing', () => {
+  const s = setup()
+  qris(s, item(10000), item(20000)) // fine
+  qris(s, item(10000), item(20000), item(30000)) // hit by the old bug
+  for (const i of [3, 4, 5]) s.deposits.rows[i][1] = 40000
+  s.orders.rows[4][6] = 40000
+  s.checkout({ payment: 'Cash', items: [item(5000)] })
+  s.checkout({ payment: 'Free', autoDeposit: false, items: [item(5000)] })
+  s.checkout({ payment: 'cash', items: [item(100000)], paymentSplits: split(['Cash', 40000, false], ['QRIS', 60000, true]) })
+  s.checkout({ payment: 'cash', items: [item(100000)], paymentSplits: split(['Cash', 40000, false], ['QRIS', 60000, true]) })
+  s.orders.rows.at(-1)[5] = 'cash'; s.orders.rows.at(-1)[12] = '' // split saved the old way
+  qris(s, item(7000)); s.deposits.rows.pop() // deposit missing
+  qris(s, item(9000)); s.orders.rows.pop() // order gone, deposit left
+  s.deposits.rows.push([new Date(), 500000, 'BCA', 'setor tunai', 'ani', 'TS1', 'Cash Deposit'])
+  s.ctx.getGlobalSpreadsheet().getName = () => 'TS1'
+  const before = JSON.stringify([s.orders.rows, s.deposits.rows])
+  const r = plain(s.ctx.checkOrderDeposits())
+  assert.equal(JSON.stringify([s.orders.rows, s.deposits.rows]), before)
+  assert.equal(r.oldSplits, 1)
+  assert.deepEqual(r.issues.map((i) => [i.type, i.expected, i.deposited]).sort(), [['no deposit', 7000, 0], ['order deleted', 0, 9000], ['too high', 80000, 120000]])
+  assert.deepEqual(r.issues.find((i) => i.type === 'too high').depositRows, [4, 5, 6])
 })

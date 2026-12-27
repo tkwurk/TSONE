@@ -92,15 +92,19 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
       return { rowIndex: Number(row), qty, price, total: qty * price }
     })
     setSaving(true)
-    const r = await callSecure<{ updated?: number; errors?: string[] }>(
+    const r = await callSecure<{ updated?: number; errors?: string[]; depositsToCheck?: string[] }>(
       'bulkUpdateOrdersSecure',
       { changes, deviceId: auth.deviceId, username: auth.username },
       auth,
     )
     setSaving(false)
     if (r.ok) {
-      setMsg({ tone: 'info', text: `${t('adm.updated')}: ${r.data?.updated ?? changes.length}` })
-      load()
+      const check = r.data?.depositsToCheck ?? []
+      await load() // clears the message, so show the result after it
+      setMsg({
+        tone: check.length ? 'error' : 'info',
+        text: `${t('adm.updated')}: ${r.data?.updated ?? changes.length}${check.length ? `. ${t('adm.checkDeposits')} ${check.join(', ')}` : ''}`,
+      })
     } else setMsg({ tone: 'error', text: r.error ?? '' })
   }
 
@@ -109,18 +113,22 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
     const confirmMsg = `${t('adm.confirmDelete')}\n${o.orderNumber} · ${o.itemName}`
     if (!window.confirm(confirmMsg)) return
 
-    const r = await callSecure<{ hadLinkedDiscount?: boolean; discountNote?: string }>(
+    const r = await callSecure<{ hadLinkedDiscount?: boolean; discountNote?: string; depositsToCheck?: string[] }>(
       'deleteOrderDataSecure',
       { rowIndex: o.rowIndex, deviceId: auth.deviceId, username: auth.username },
       auth,
     )
     if (r.ok) {
-      const data = r.data as { hadLinkedDiscount?: boolean; discountNote?: string }
+      const data = r.data as { hadLinkedDiscount?: boolean; discountNote?: string; depositsToCheck?: string[] }
       const msgText = data?.hadLinkedDiscount
         ? `${t('adm.deleted')} — ${o.orderNumber}\n⚠️ Discount linked to this order: "${data.discountNote}"\nIt will be removed when all order items are deleted.`
         : `${t('adm.deleted')} — ${o.orderNumber}`
-      setMsg({ tone: data?.hadLinkedDiscount ? 'info' : 'info', text: msgText })
-      load()
+      const check = data?.depositsToCheck ?? []
+      await load() // clears the message, so show the result after it
+      setMsg({
+        tone: check.length ? 'error' : 'info',
+        text: check.length ? `${msgText}. ${t('adm.checkDeposits')} ${check.join(', ')}` : msgText,
+      })
     } else setMsg({ tone: 'error', text: r.error ?? '' })
   }
 
