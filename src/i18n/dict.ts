@@ -20,6 +20,7 @@ export const dict: Record<Lang, Record<string, string>> = {
     'login.setup': 'No outlets configured. Set VITE_OUTLETS (or outlets.local.json for local dev) to sign in.',
     'login.outlet': 'Outlet',
     'login.chooseOutlet': 'Choose an outlet…',
+    'login.expired': 'Session expired, please sign in again.',
 
     'tabs.checkout': 'Checkout',
     'tabs.orders': 'Orders',
@@ -839,6 +840,7 @@ export const dict: Record<Lang, Record<string, string>> = {
     'login.setup': 'Belum ada outlet. Atur VITE_OUTLETS (atau outlets.local.json untuk pengembangan lokal) untuk masuk.',
     'login.outlet': 'Outlet',
     'login.chooseOutlet': 'Pilih outlet…',
+    'login.expired': 'Sesi berakhir, silakan masuk lagi.',
 
     'tabs.checkout': 'Kasir',
     'tabs.orders': 'Pesanan',

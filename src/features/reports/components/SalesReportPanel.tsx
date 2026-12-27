@@ -154,6 +154,15 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
       {summary && (
         <Stats items={figures} />
       )}
+      {summary?.cash && (
+        <p className="muted">
+          Cash In Hand = {t('shift.cashSales')} {fmtMoney(summary.cash.cashSales)}
+          {' − '}{t('shift.cashExpenses')} {fmtMoney(summary.cash.cashExpenses)}
+          {' − '}{t('shift.cashPurchases')} {fmtMoney(summary.cash.cashPurchases)}
+          {' − '}{t('shift.cashDeposits')} {fmtMoney(summary.cash.cashDeposits)}
+          {summary.cash.stale ? ` · ${t('cashDaily.stale')}` : ''}
+        </p>
+      )}
 
       <SubTabs
         tabs={[

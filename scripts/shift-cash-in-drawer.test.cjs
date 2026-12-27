@@ -60,3 +60,13 @@ test('no rows today gives 0; a busy sync is reported as stale', () => {
   assert.equal(r.expected, 0)
   assert.equal(r.stale, true)
 })
+
+test('Sales Summary cash for today equals the Shift Report, and covers only the chosen day', () => {
+  const rows = [
+    day('2026-12-24', { cashSales: 1500000, cashExpenses: 50000, cashPurchases: 200000, depositsTransfer: 1000000 }),
+    day('2026-12-23', { cashSales: 300000, cashPurchases: 100000 }),
+  ]
+  const { R } = setup(rows, { businessDate: '2026-12-24', calendarDate: '2026-12-24' })
+  assert.deepEqual(plain(R.cashForDay('TS3', '2026-12-24')), plain(R.cashInDrawer('TS3', new Date())))
+  assert.equal(R.cashForDay('TS3', '2026-12-23').expected, 200000)
+})

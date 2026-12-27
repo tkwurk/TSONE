@@ -497,40 +497,13 @@ function getSalesSummaryByDate(params) {
       };
     }
 
-    // Get cash purchases for the same date
-    let cashPurchases = 0;
+    // Cash in hand and what it is made of: the Shift Report's calculation, from the
+    // daily cash warehouse (never a scan of the Purchases sheet). null = unavailable.
+    let cash = null;
     try {
-      const purchaseSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.PURCHASES);
-      if (purchaseSheet) {
-        const dayPurchases = readRowsForDay_(purchaseSheet, /date|timestamp/i, targetStartOfDay, targetEndOfDay);
-        const purchaseData = [dayPurchases.headers].concat(dayPurchases.rows);
-        if (purchaseData.length > 1) {
-          const purchHeaders = purchaseData[0];
-          const purchAmountIdx = purchHeaders.findIndex(h => /amount/i.test(h));
-          const purchPaymentIdx = purchHeaders.findIndex(h => /payment/i.test(h));
-          const purchOutletIdx = purchHeaders.findIndex(h => /outlet/i.test(h));
-
-          purchaseData.slice(1).forEach((row) => {
-            if (purchOutletIdx !== -1 && actualUserOutlet) {
-              if (typeof outletRowMatchesUser_ === 'function') {
-                if (!outletRowMatchesUser_(row[purchOutletIdx], actualUserOutlet)) return;
-              } else if (String(row[purchOutletIdx]).trim() !== String(actualUserOutlet).trim()) {
-                return;
-              }
-            }
-
-            const paymentLower = purchPaymentIdx >= 0 ? (String(row[purchPaymentIdx] || '').toLowerCase().trim()) : 'cash';
-            if (paymentLower === 'cash' || paymentLower === 'tunai') {
-              const amount = Number(row[purchAmountIdx]) || 0;
-              if (amount > 0) {
-                cashPurchases += amount;
-              }
-            }
-          });
-        }
-      }
-    } catch (purchaseError) {
-      // Continue without purchases data
+      cash = ReportingWorker.cashForDay(actualUserOutlet, dateKey);
+    } catch (cashError) {
+      Logger.log('getSalesSummaryByDate cash: ' + cashError);
     }
 
     const result = {
@@ -543,7 +516,8 @@ function getSalesSummaryByDate(params) {
       totalDiscounts: totalDiscounts,
       discountsByPaymentMethod: discountsByPaymentMethod,
       netSalesByPaymentMethod: netSalesByPaymentMethod,
-      cashPurchases: cashPurchases,
+      cash: cash,
+      cashPurchases: cash ? cash.cashPurchases : 0, // app versions from before `cash` read this
       ordersCount: baseOrderNumbers.size,
       itemsCount: orderNumbers.size,
       totalDeposits: totalDeposits,

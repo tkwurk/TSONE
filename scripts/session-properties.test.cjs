@@ -105,3 +105,15 @@ test('automatic purge on login is throttled and bounded', () => {
   ctx.authenticateUserClean('budi', 'ok', '3f1c2a9e-1111-4c4c-8888-123456789abc')
   assert.equal(Object.keys(store).filter((k) => k.startsWith('session_u')).length, 70) // throttled
 })
+
+test('logout deletes the session even with the deprecated unifiedAuth.js loaded', () => {
+  const { ctx, store } = setup()
+  // Apps Script puts every file in one global scope; unifiedAuth.js must not replace login.js functions.
+  vm.runInContext(src('unifiedAuth.js'), ctx, { filename: 'unifiedAuth.js' })
+  const r = ctx.authenticateUserClean('ani', 'ok', '3f1c2a9e-1111-4c4c-8888-123456789abc')
+  assert.equal(r.success, true, r.message)
+  assert.ok(ctx.getUserSessionEnhanced(r.deviceId, 'ani'))
+  ctx.logoutUser(r.deviceId, 'ani')
+  assert.equal(ctx.getUserSessionEnhanced(r.deviceId, 'ani'), null)
+  assert.deepEqual(keys(store).filter((k) => k.startsWith('session_')), [])
+})

@@ -50,7 +50,7 @@ function LanguageToggle() {
 }
 
 function App() {
-  const { session, loading, error, login, logout } = useAuth()
+  const { session, loading, error, expired, login, logout } = useAuth()
   const { t } = useI18n()
   const [active, setActive] = useState('orders')
   const [navOpen, setNavOpen] = useState(false)
@@ -97,7 +97,7 @@ function App() {
           <p className="subtitle">{t('app.subtitle')}</p>
           <LanguageToggle />
         </header>
-        <LoginPanel onLogin={login} loading={loading} error={error} />
+        <LoginPanel onLogin={login} loading={loading} error={error} expired={expired} />
       </main>
     )
   }

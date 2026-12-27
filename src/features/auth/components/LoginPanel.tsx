@@ -8,10 +8,13 @@ export function LoginPanel({
   onLogin,
   loading,
   error,
+  expired = false,
 }: {
   onLogin: (username: string, password: string, outletName: string) => void
   loading: boolean
   error: string | null
+  /** The previous session ran out: explain why the login screen is showing. */
+  expired?: boolean
 }) {
   const { t } = useI18n()
   // Built-in outlets show at once; outlets registered by an admin are added when the registry loads.
@@ -31,6 +34,7 @@ export function LoginPanel({
 
   return (
     <Panel title={t('login.title')}>
+      {expired && !error && <Notice tone="warn">{t('login.expired')}</Notice>}
       {!configured && <Notice tone="warn">{t('login.setup')}</Notice>}
       <form onSubmit={submit}>
         {configured && (

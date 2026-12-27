@@ -4,6 +4,8 @@
  * @deprecated Project Snowbee A1 — use cleanLoginBackend.js + login.js instead.
  * Do not call from new UI code. Scheduled for removal in Phase G3.
  * Session keys here (auth_session_*) conflict with canonical session_* keys.
+ * Function names must stay distinct from login.js / cleanLoginBackend.js: Apps Script
+ * has one global scope, so a duplicate name here silently replaces the real one.
  */
 
 // ============================
@@ -27,7 +29,7 @@ function createUserSession(username, outlet, allowedTabs, deviceId) {
     }
     
     // Clear any existing sessions for this user/device first
-    clearUserSession(username, deviceId);
+    clearAuthSession_(username, deviceId);
     
     // Create session data
     const sessionData = {
@@ -64,7 +66,7 @@ function createUserSession(username, outlet, allowedTabs, deviceId) {
  * Validates and retrieves a user session
  * Returns null if session is invalid, expired, or doesn't exist
  */
-function validateUserSession(username, deviceId) {
+function validateAuthSession_(username, deviceId) {
   try {
     if (!username || !deviceId) {
       Logger.log("SESSION VALIDATION: Missing username or deviceId");
@@ -92,7 +94,7 @@ function validateUserSession(username, deviceId) {
     // Validate session data integrity
     if (sessionData.username !== username || sessionData.deviceId !== deviceId) {
       Logger.log("SESSION VALIDATION: Session data mismatch");
-      clearUserSession(username, deviceId);
+      clearAuthSession_(username, deviceId);
       return null;
     }
     
@@ -103,7 +105,7 @@ function validateUserSession(username, deviceId) {
     
     if (sessionAge > maxAge) {
       Logger.log("SESSION VALIDATION: Session expired (age: " + sessionAge + "ms)");
-      clearUserSession(username, deviceId);
+      clearAuthSession_(username, deviceId);
       return null;
     }
     
@@ -131,7 +133,7 @@ function validateUserSession(username, deviceId) {
 /**
  * Clears a user session
  */
-function clearUserSession(username, deviceId) {
+function clearAuthSession_(username, deviceId) {
   try {
     const scriptProps = PropertiesService.getScriptProperties();
     const sessionKey = 'auth_session_' + username + '_' + deviceId;
@@ -177,7 +179,7 @@ function authenticateRequest(authContext) {
     }
     
     // Validate session
-    const session = validateUserSession(authContext.username, authContext.deviceId);
+    const session = validateAuthSession_(authContext.username, authContext.deviceId);
     if (!session) {
       throw new Error('AUTHENTICATION FAILED: Invalid or expired session');
     }
@@ -488,7 +490,7 @@ function testAuthenticationFlow(username, deviceId) {
     Logger.log("=== TESTING AUTHENTICATION FLOW ===");
     
     // Test session validation
-    const session = validateUserSession(username, deviceId);
+    const session = validateAuthSession_(username, deviceId);
     if (!session) {
       return { success: false, error: "No valid session found" };
     }

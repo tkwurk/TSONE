@@ -39,9 +39,20 @@ var ReportingWorker = {
   // today's calendar rows. Read-only helper for the Shift Worker.
   cashInDrawer: function (outlet, now) {
     now = now || new Date();
-    var sync = CashWarehouse.sync();
     var from = getBusinessDateKey(now);
-    var to = CashWarehouse._dayKey_(now) || from;
+    return this._drawerCash_(outlet, from, CashWarehouse._dayKey_(now) || from);
+  },
+
+  // Copilot: The same drawer cash for one calendar day (yyyy-MM-dd), for the Sales
+  // Summary. Shares _drawerCash_ with the Shift Report, so today agrees (outside the cutoff hours).
+  // Read-only; a short lock wait keeps the report quick when a sync is running.
+  cashForDay: function (outlet, dateKey) {
+    return this._drawerCash_(outlet, dateKey, dateKey, { lockMs: 2000 });
+  },
+
+  /** Drawer cash over the warehouse days from..to; the sync reads only newly added rows. */
+  _drawerCash_: function (outlet, from, to, syncOptions) {
+    var sync = CashWarehouse.sync(syncOptions);
     var t = { cashSales: 0, cashExpenses: 0, cashPurchases: 0, cashDeposits: 0 };
     CashWarehouse.dailyRows(outlet || '').forEach(function (r) {
       if (r.date < from || r.date > to) return;

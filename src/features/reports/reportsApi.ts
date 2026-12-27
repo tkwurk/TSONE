@@ -82,7 +82,15 @@ export interface SalesSummary {
   totalDiscounts: number
   discountsByPaymentMethod: Record<string, number>
   netSalesByPaymentMethod: Record<string, { gross: number; discount: number; net: number }>
-  cashPurchases: number
+  /** Drawer cash for the day, calculated as on the Shift Report; null when unavailable. */
+  cash?: {
+    expected: number
+    cashSales: number
+    cashExpenses: number
+    cashPurchases: number
+    cashDeposits: number
+    stale?: boolean
+  } | null
   ordersCount: number
   itemsCount?: number
   totalDeposits: number
@@ -178,15 +186,15 @@ export function salesKeyFigures(
   for (const [method, d] of methods) out.push({ label: `${method} (Net)`, value: fmtMoney(d.net), tone: 'ok', section: 'payments' })
   out.push({
     label: 'Cash In Hand',
-    value: fmtMoney((summary.netSalesByPaymentMethod?.['Cash']?.net ?? 0) - (summary.cashPurchases ?? 0)),
-    tone: 'ok',
+    value: summary.cash ? fmtMoney(summary.cash.expected) : '—',
+    tone: summary.cash ? (summary.cash.expected < 0 ? 'bad' : 'ok') : undefined,
     section: 'payments',
   })
   for (const [method, d] of methods) {
     out.push({ label: `${method} (Gross)`, value: fmtMoney(d.gross), section: 'details' })
     if (d.discount > 0) out.push({ label: `${method} (Discount)`, value: `−${fmtMoney(d.discount)}`, tone: 'bad', section: 'details' })
   }
-  out.push({ label: 'Cash Purchases', value: fmtMoney(summary.cashPurchases ?? 0), section: 'other' })
+  out.push({ label: 'Cash Purchases', value: summary.cash ? fmtMoney(summary.cash.cashPurchases) : '—', section: 'other' })
   out.push({ label: t('sales.orders'), value: fmtNum(summary.ordersCount), section: 'other' })
   out.push({ label: t('dep.totalDeposits'), value: fmtMoney(summary.totalDeposits), section: 'other' })
   out.push({

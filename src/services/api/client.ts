@@ -12,6 +12,23 @@
 import { apiConfig, assertApiConfig } from './config'
 import type { ApiEnvelope, ApiEventType, ApiPayload, AuthContext } from './types'
 
+/** The backend's ways of saying "this login is gone" (requireAuth_ and the checkout/missed-order saves). */
+const SESSION_GONE_CODES = new Set(['ORDER_SESSION_INVALID', 'MISSED_SESSION_INVALID'])
+const isSessionGone = (r: ApiEnvelope<unknown>) =>
+  r.success === false &&
+  (/Invalid or expired session/i.test(String(r.error ?? '')) || SESSION_GONE_CODES.has(String(r.code ?? '')))
+
+type SessionExpiredListener = (requestStartedAt: number) => void
+const sessionExpiredListeners = new Set<SessionExpiredListener>()
+
+/** Called when the selected outlet's backend rejects the session. Returns an unsubscribe function. */
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener)
+  return () => {
+    sessionExpiredListeners.delete(listener)
+  }
+}
+
 export async function callApi<T = unknown>(
   eventType: ApiEventType,
   payload: ApiPayload = {},
@@ -26,6 +43,7 @@ export async function callApi<T = unknown>(
     payload: auth ? { ...payload, _authContext: auth } : payload,
   }
 
+  const startedAt = Date.now()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), apiConfig.timeoutMs)
 
@@ -50,6 +68,8 @@ export async function callApi<T = unknown>(
     if (!res.ok && parsed.success === undefined) {
       return failEnvelope<T>(`HTTP ${res.status}`, 'HTTP_ERROR')
     }
+    // Another outlet's backend (opts.url) says nothing about this outlet's session.
+    if (!opts.url && isSessionGone(parsed)) sessionExpiredListeners.forEach((notify) => notify(startedAt))
     return parsed
   } catch (err) {
     const aborted = err instanceof DOMException && err.name === 'AbortError'
