@@ -180,7 +180,7 @@ var CashWarehouse = {
     });
     var running = 0;
     for (var i = rows.length - 1; i >= 0; i--) {
-      running += rows[i].totalSales - rows[i].cashExpenses - rows[i].cashPurchases - rows[i].deposits;
+      running += rows[i].totalSales - freeSalesTotal_(rows[i].salesByPaymentMethod) - rows[i].cashExpenses - rows[i].cashPurchases - rows[i].deposits;
       rows[i].cashInHand = running;
     }
     return rows;
@@ -195,6 +195,7 @@ var CashWarehouse = {
     var self = this;
     var invIdx = source === 'PURCHASES' && typeof purchaseInvestmentColIndex_ === 'function' ? purchaseInvestmentColIndex_(headers) : -1;
     var amountCol, payCol, accountCol, methodCol;
+    var splitCol = source === 'ORDERS' ? headers[splitDetailColIndex_(headers)] : null;
     if (source === 'ORDERS' || source === 'PURCHASES') { amountCol = find(/total|amount/i); payCol = find(/payment/i); }
     if (source === 'EXPENSES') { amountCol = find(/amount|total/i); payCol = find(/payment/i); }
     if (source === 'DEPOSITS') { amountCol = find(/amount|total/i); accountCol = find(/account/i); methodCol = find(/paymentmethod|payment.method/i); }
@@ -208,8 +209,11 @@ var CashWarehouse = {
         var amt = Number(row[amountCol]) || 0;
         var d = self._day_(days, dk, outlet);
         d.totalSales += amt;
-        if (pay.toLowerCase() === 'cash') d.cashSales += amt;
-        if (pay) d.salesByMethod[pay] = (d.salesByMethod[pay] || 0) + amt;
+        // A split line counts under each payment it was paid with.
+        orderPaymentLegs_(pay, splitCol ? row[splitCol] : '', amt).forEach(function (leg) {
+          if (leg.method.toLowerCase() === 'cash') d.cashSales += leg.amount;
+          if (leg.method) d.salesByMethod[leg.method] = (d.salesByMethod[leg.method] || 0) + leg.amount;
+        });
       } else if (source === 'EXPENSES') {
         var ep = payCol ? String(row[payCol] || '').toLowerCase().trim() : 'cash';
         var ea = Number(row[amountCol]) || 0;

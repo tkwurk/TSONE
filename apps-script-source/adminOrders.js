@@ -389,8 +389,12 @@ function deleteOrderData(params) {
       throw new Error('Can only delete orders from today or yesterday. Historical orders cannot be modified.');
     }
 
-    // Block deletion when order has linked partial payment split (cannot split partial payments)
-    if (paymentMethod === 'partial' || (typeof isPartialPaymentLabel_ === 'function' && isPartialPaymentLabel_(paymentMethod))) {
+    // Old partial orders have no per-line payment detail, so their lines cannot be removed one by
+    // one. New split orders carry it: delete them line by line like any other order.
+    const orderHeaders = ordersSheet.getRange(1, 1, 1, ordersSheet.getLastColumn()).getValues()[0];
+    const splitCol = splitDetailColIndex_(orderHeaders);
+    const hasSplitDetail = splitCol >= 0 && String(rowData[splitCol] || '').trim() !== '';
+    if (!hasSplitDetail && (paymentMethod === 'partial' || (typeof isPartialPaymentLabel_ === 'function' && isPartialPaymentLabel_(paymentMethod)))) {
       throw new Error('Cannot delete items from a partial payment order. Partial payment orders have split payment records that cannot be partially removed.');
     }
 
@@ -522,8 +526,9 @@ function bulkUpdateOrders(params) {
         if (ch.qty !== undefined) {
           ordersSheet.getRange(row, COL_QTY).setValue(ch.qty);
 
-          // If non-cash payment, track deposit update
-          if (payment && payment.toString().toLowerCase() !== 'cash') {
+          // If non-cash payment, track deposit update. Split orders keep their online
+          // deposits as paid; the difference is cash (orderPaymentLegs_).
+          if (payment && payment.toString().toLowerCase() !== 'cash' && !isPartialPaymentLabel_(payment)) {
             var newAmount = (Number(ch.qty) || 0) * (Number(ch.price || ordersSheet.getRange(row, COL_PRICE).getValue()) || 0);
             depositsToUpdate.push({
               orderNumber: String(orderNumber || '').trim(),

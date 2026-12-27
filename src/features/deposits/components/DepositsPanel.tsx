@@ -107,7 +107,7 @@ export function DepositsPanel({ auth }: { auth: AuthContext }) {
                   { label: t('dep.cashSales'), value: fmtMoney(summary.totalSalesByCash) },
                   { label: t('dep.nonCashSales'), value: fmtMoney(summary.totalSalesByNonCash) },
                   { label: t('dep.totalDeposits'), value: fmtMoney(summary.totalDeposits) },
-                  { label: t('dep.expenses'), value: fmtMoney(summary.totalDeductibleExpenses) },
+                  { label: t('cashDaily.cashExpenses'), value: fmtMoney(summary.totalCashExpenses) },
                   { label: t('dep.cashPurchases'), value: fmtMoney(summary.totalCashPurchases) },
                 ]}
               />

@@ -97,6 +97,20 @@ var SpreadsheetAppAdapter = {
     return true;
   },
 
+  /** Index (0-based) of the column with this header; added after the last column if missing. */
+  ensureColumn: function (name, header) {
+    var sheet = this._sheet(name);
+    if (!sheet) throw new Error('SpreadsheetAppAdapter.ensureColumn: sheet not found: ' + name);
+    var width = sheet.getLastColumn();
+    var existing = width ? sheet.getRange(1, 1, 1, width).getValues()[0] : [];
+    for (var i = 0; i < existing.length; i++) {
+      if (String(existing[i] || '').trim().toLowerCase() === header.toLowerCase()) return i;
+    }
+    if (sheet.getMaxColumns() <= width) sheet.insertColumnAfter(width);
+    sheet.getRange(1, width + 1).setValue(header);
+    return width;
+  },
+
   appendRows: function (range, rows) {
     if (!rows || !rows.length) return { updatedRows: 0 };
     var p = this._parse(range);

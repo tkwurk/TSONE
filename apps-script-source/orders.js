@@ -22,7 +22,7 @@ function buildOrderItemRow_(timestamp, uniqueOrderNumber, item, order, session, 
   var productCode = generateProductCode(item);
   var outlet = resolvedOutlet || session.outlet || '';
   var payment = order.payment;
-  // Split payments: record full sale as cash; auto-deposit legs handled separately.
+  // Split payments: applySplitDetail_ relabels these rows "Split"; Cash is the fallback.
   if (typeof isSplitPaymentOrder_ === 'function' && isSplitPaymentOrder_(order)) {
     payment = 'cash';
   }
@@ -53,6 +53,32 @@ function buildOrderRows_(order, session, timestamp, baseOrderNumber) {
     rows.push(buildOrderItemRow_(timestamp, uniqueOrderNumber, item, order, session, outlet));
   });
   return { rows: rows, generatedOrderNumbers: generatedOrderNumbers };
+}
+
+/**
+ * Split orders: label every line "Split" and store its share of each payment in
+ * the "Split Detail" column. If that column cannot be prepared, the rows keep the
+ * old "cash" label so the sale is never lost.
+ */
+function applySplitDetail_(order, rows) {
+  if (!isSplitPaymentOrder_(order) || !rows.length) return rows;
+  var splits = getOrderPaymentSplits_(order);
+  if (!splits.length) return rows;
+  var col;
+  try {
+    col = Repo.ensureColumn('ORDERS', SPLIT_DETAIL_HEADER);
+  } catch (e) {
+    Logger.log('WARNING: Split Detail column unavailable, order saved as cash: ' + e);
+    return rows;
+  }
+  var details = splitDetailPerLine_(splits, rows.map(function(r) { return r[6]; }));
+  return rows.map(function(r, i) {
+    var row = r.slice();
+    while (row.length <= col) row.push('');
+    row[5] = SPLIT_PAYMENT_LABEL;
+    row[col] = details[i];
+    return row;
+  });
 }
 
 function shouldAutoDepositForMethod_(methodName, autoDepositFlag, configMap) {
@@ -176,7 +202,7 @@ function saveOrder(orderJson) {
       : generateOrderNumber();
 
     var built = buildOrderRows_(order, session, timestamp, baseOrderNumber);
-    appendRowsAtomic_(sheet, built.rows);
+    appendRowsAtomic_(sheet, applySplitDetail_(order, built.rows));
 
     var depositRows = buildAutoDepositRows_(order, session, timestamp, built.generatedOrderNumbers);
     if (depositRows.length) {

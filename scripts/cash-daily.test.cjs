@@ -22,6 +22,7 @@ function setup(sheets) {
     purchaseInvestmentColIndex_: () => -1,
     isInvestmentPurchaseRow_: () => false,
   })
+  vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'splitPayments.js'), 'utf8'), ctx, { filename: 'splitPayments.js' })
   vm.runInContext(src('cashManagement.js'), ctx, { filename: 'cashManagement.js' })
   vm.runInContext(src('cashDailyReport.js'), ctx, { filename: 'cashDailyReport.js' })
   return ctx
@@ -58,10 +59,10 @@ test('per-day rows with daily net and running cash in hand (newest first)', () =
   assert.deepEqual(r.days.map((d) => d.date), ['2026-11-02', '2026-11-01', '2026-10-31'])
   // 11-01: sales 70k − exp 10k − purch 0 − deposits 20k = 40k
   assert.equal(r.days[1].dailyNet, 40000)
-  // 11-02: sales 30k − exp 5k − purch 15k − deposits 40k = −30k
-  assert.equal(r.days[0].dailyNet, -30000)
-  // running: 100k → 140k → 110k
-  assert.deepEqual(r.days.map((d) => d.cashInHand), [110000, 140000, 100000])
+  // 11-02: sales 30k − cash exp 0 (the 5k is QRIS, not from the drawer) − purch 15k − deposits 40k = −25k
+  assert.equal(r.days[0].dailyNet, -25000)
+  // running: 100k → 140k → 115k
+  assert.deepEqual(r.days.map((d) => d.cashInHand), [115000, 140000, 100000])
   assert.equal(r.days[1].cashSales, 50000)
   assert.equal(r.days[0].depositsTransfer, 40000)
 })
@@ -70,14 +71,14 @@ test('monthly subtotals use the month-end cash in hand; all-time total uses toda
   const ctx = setup(sheets)
   const r = plain(ctx.buildDailyCashReport_(ctx.getDailyCashSummary('dev', 'sup')))
   assert.deepEqual(r.months.map((m) => [m.month, m.days, m.totalSales, m.net, m.cashInHand]), [
-    ['2026-11', 2, 100000, 10000, 110000],
+    ['2026-11', 2, 100000, 15000, 115000],
     ['2026-10', 1, 100000, 100000, 100000],
   ])
   assert.equal(r.months[0].deposits, 60000)
   assert.deepEqual(r.months[0].salesByPaymentMethod, { Cash: 80000, QRIS: 20000 })
   assert.equal(r.total.totalSales, 200000)
-  assert.equal(r.total.net, 110000)
-  assert.equal(r.total.cashInHand, 110000)
+  assert.equal(r.total.net, 115000)
+  assert.equal(r.total.cashInHand, 115000)
   assert.deepEqual(r.salesMethods, ['Cash', 'QRIS'])
   assert.deepEqual(r.depositMethods, ['Cash Deposit', 'QRIS'])
 })

@@ -166,6 +166,7 @@ function getSalesSummaryByDate(params) {
     const orderNumberIdx = headers.findIndex(h => /order\s*number/i.test(h));
     const paymentIdx = headers.findIndex(h => /payment/i.test(h));
     const productCodeIdx = headers.findIndex(h => /product.*code|code/i.test(h));
+    const splitIdx = splitDetailColIndex_(headers);
 
     // Parse target date - create date object for the target day
     let targetDate;
@@ -305,6 +306,14 @@ function getSalesSummaryByDate(params) {
                  paymentMethodHasAutoDeposit_(payment, paymentConfigMap)) {
         // Track auto-deposit methods (QRIS, etc.) from Orders sheet to prevent miscounting as cash
         ordersAutoDepositTotals[paymentLower] = (ordersAutoDepositTotals[paymentLower] || 0) + salesAmount;
+      } else if (splitIdx >= 0 && isPartialPaymentLabel_(payment)) {
+        // Split line: its non-cash shares go to their methods; the rest stays in Cash.
+        orderPaymentLegs_(payment, row[splitIdx], salesAmount).forEach(leg => {
+          if (isCashLikePaymentMethodName_(leg.method) || isPartialPaymentLabel_(leg.method)) return;
+          const legKey = leg.method.toLowerCase();
+          const totals = paymentMethodHasAutoDeposit_(leg.method, paymentConfigMap) ? ordersAutoDepositTotals : ordersPaymentTotals;
+          totals[legKey] = (totals[legKey] || 0) + leg.amount;
+        });
       }
 
       if (!summary[category]) summary[category] = {};
@@ -661,6 +670,7 @@ function computeSalesPaymentBreakdownFromSheetData_(salesData, depositData) {
     var paymentIdx = headers.findIndex(function(h) { return /payment/i.test(h); });
     var qtyIdx = headers.findIndex(function(h) { return /qty|quantity/i.test(h); });
     var priceIdx = headers.findIndex(function(h) { return /price/i.test(h); });
+    var splitIdx = splitDetailColIndex_(headers);
 
     salesData.slice(1).forEach(function(row) {
       var qty = qtyIdx >= 0 ? (Number(row[qtyIdx]) || 0) : 0;
@@ -678,6 +688,14 @@ function computeSalesPaymentBreakdownFromSheetData_(salesData, depositData) {
           typeof paymentMethodHasAutoDeposit_ === 'function' &&
           !paymentMethodHasAutoDeposit_(payment, configMap)) {
         ordersPaymentTotals[paymentLower] = (ordersPaymentTotals[paymentLower] || 0) + salesAmount;
+      } else if (splitIdx >= 0 && isPartialPaymentLabel_(payment)) {
+        // Shares paid by auto-deposit methods are already in Deposits; add only the others.
+        orderPaymentLegs_(payment, row[splitIdx], salesAmount).forEach(function(leg) {
+          if (isCashLikePaymentMethodName_(leg.method) || isPartialPaymentLabel_(leg.method)) return;
+          if (paymentMethodHasAutoDeposit_(leg.method, configMap)) return;
+          var legKey = leg.method.toLowerCase();
+          ordersPaymentTotals[legKey] = (ordersPaymentTotals[legKey] || 0) + leg.amount;
+        });
       }
     });
   }

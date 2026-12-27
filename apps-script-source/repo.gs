@@ -149,6 +149,19 @@ var Repo = {
   },
 
   /**
+   * Make sure an existing collection has a column with this header (added at the
+   * end if missing). Existing columns and rows are not changed.
+   * @return {number} 0-based column index
+   */
+  ensureColumn: function (collection, header) {
+    var adapter = this._adapter();
+    if (typeof adapter.ensureColumn !== 'function') {
+      throw new Error('Repo: active adapter cannot ensure columns.');
+    }
+    return adapter.ensureColumn(this._name(collection), header);
+  },
+
+  /**
    * Replace collection data rows while retaining the existing header row.
    * Callers coordinating read-modify-write updates must hold the appropriate lock.
    */

@@ -80,6 +80,7 @@ function setup(sheets = makeSheets(), opts = {}) {
     purchaseInvestmentColIndex_: () => -1,
     isInvestmentPurchaseRow_: () => false,
   })
+  vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'splitPayments.js'), 'utf8'), ctx, { filename: 'splitPayments.js' })
   vm.runInContext(src('cashManagement.js'), ctx, { filename: 'cashManagement.js' })
   vm.runInContext(src('cashDailyReport.js'), ctx, { filename: 'cashDailyReport.js' })
   vm.runInContext(src('cashWarehouse.js'), ctx, { filename: 'cashWarehouse.js' })
@@ -98,7 +99,7 @@ test('first sync builds the warehouse; numbers equal the full-scan report', () =
   assert.equal(r.ok, true)
   for (const s of ['ORDERS', 'EXPENSES', 'PURCHASES', 'DEPOSITS']) assert.equal(r.sources[s].mode, 'rebuilt')
   sameAsFullScan(ctx)
-  assert.equal(ctx.CashWarehouse.dailyRows('TS5')[0].cashInHand, 80000) // 100k + 40k − 60k (2 Nov sale is TS4's)
+  assert.equal(ctx.CashWarehouse.dailyRows('TS5')[0].cashInHand, 85000) // 100k + 40k − 15k − 40k (2 Nov sale is TS4's; the QRIS expense is not cash)
 })
 
 test('appended rows: only the new rows (plus one check row) are read', () => {

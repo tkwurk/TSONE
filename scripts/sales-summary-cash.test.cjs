@@ -32,6 +32,7 @@ function run(cashForDay) {
     isPartialPaymentLabel_: () => false,
     ReportingWorker: { cashForDay },
   })
+  vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'splitPayments.js'), 'utf8'), ctx, { filename: 'splitPayments.js' })
   vm.runInContext(source, ctx, { filename: 'salesReports.js' })
   const auth = { deviceId: 'dev', username: 'ani' }
   return { r: JSON.parse(ctx.getSalesSummaryByDate({ dateString: '2026-12-27', _authContext: auth })), opened }

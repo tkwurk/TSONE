@@ -43,7 +43,8 @@ function getCashSummary(deviceId, username) {
           totalSalesByCash: sales.totalCash,
           totalSalesByNonCash: sales.totalNonCash
         };
-    const cashInHand = sales.total - expenses.totalDeductible - purchases.totalCash - deposits.total;
+    // Same rule as Deposits ▸ Daily: free orders bring in no money, only cash expenses leave the drawer.
+    const cashInHand = sales.total - freeSalesTotal_(sales.byPaymentMethod) - expenses.totalCash - purchases.totalCash - deposits.total;
 
     // Current month cash in hand
     const _now = new Date();
@@ -63,7 +64,7 @@ function getCashSummary(deviceId, username) {
     const curMonthDeposits = analyzeDeposits(filterCurrentMonth(depositData));
     const curMonthExpenses = analyzeExpenses(filterCurrentMonth(expenseData));
     const curMonthPurchases = analyzePurchases(filterCurrentMonth(purchaseData));
-    const currentMonthCashInHand = curMonthSales.total - curMonthExpenses.totalDeductible - curMonthPurchases.totalCash - curMonthDeposits.total;
+    const currentMonthCashInHand = curMonthSales.total - freeSalesTotal_(curMonthSales.byPaymentMethod) - curMonthExpenses.totalCash - curMonthPurchases.totalCash - curMonthDeposits.total;
 
     Logger.log(`Cash In Hand calculation: ${sales.total} - ${expenses.totalCash} - ${purchases.totalCash} - ${deposits.total} = ${cashInHand}`);
     Logger.log(`Sales: ${JSON.stringify(sales)}`);
@@ -471,20 +472,22 @@ function getDailyCashSummary(deviceId, username) {
         var ti = h.findIndex(function(x) { return x && /total|amount/i.test(x); });
         var pi = h.findIndex(function(x) { return x && /payment/i.test(x); });
         var oi = h.findIndex(function(x) { return x && /outlet/i.test(x); });
+        var si = splitDetailColIndex_(h);
         for (var i = 1; i < data.length; i++) {
           var row = data[i];
           if (oi !== -1 && userOutlet && row[oi] !== userOutlet) continue;
           var dk = getDay(row[di]);
           if (!dk) continue;
           var pay = pi > -1 ? (row[pi] || '').toString().trim() : 'cash';
-          var payLower = pay.toLowerCase();
           var amt = Number(row[ti]) || 0;
           ensure(dk);
           days[dk].totalSales += amt;
-          if (payLower === 'cash') { days[dk].cashSales += amt; }
-          if (pay) {
-            days[dk].salesByPaymentMethod[pay] = (days[dk].salesByPaymentMethod[pay] || 0) + amt;
-          }
+          orderPaymentLegs_(pay, si > -1 ? row[si] : '', amt).forEach(function(leg) {
+            if (leg.method.toLowerCase() === 'cash') { days[dk].cashSales += leg.amount; }
+            if (leg.method) {
+              days[dk].salesByPaymentMethod[leg.method] = (days[dk].salesByPaymentMethod[leg.method] || 0) + leg.amount;
+            }
+          });
         }
       }
     }
@@ -598,11 +601,11 @@ function getDailyCashSummary(deviceId, username) {
       };
     });
 
-    // Cumulative CIH from oldest to newest
+    // Cumulative CIH from oldest to newest; only expenses paid in cash reduce it (as in cashWarehouse.js)
     var running = 0;
     for (var i = result.length - 1; i >= 0; i--) {
       var r = result[i];
-      running += r.totalSales - r.deductibleExpenses - r.cashPurchases - r.deposits;
+      running += r.totalSales - freeSalesTotal_(r.salesByPaymentMethod) - r.cashExpenses - r.cashPurchases - r.deposits;
       r.cashInHand = running;
     }
 
