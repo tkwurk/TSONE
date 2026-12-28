@@ -10,6 +10,7 @@ import { useParkedOrders } from '../hooks/useParkedOrders'
 import { useLastReceipt } from '../hooks/useLastReceipt'
 import { ReceiptModal } from './ReceiptModal'
 import { PaymentScreen } from './PaymentScreen'
+import { NumberEntry } from './NumberEntry'
 import { DrawerPinModal, useDrawerOpen } from './DrawerOpen'
 import { RecookPanel, useRecookAlerts } from './RecookPanel'
 import {
@@ -456,17 +457,28 @@ export function CheckoutPanel({ session }: { session: Session }) {
                       </span>
 
                       {isVar ? (
-                        // Variable-quantity product: qty in 0.1 steps, price in ±1000 steps.
+                        // Variable-quantity product: type qty and price, or step by 0.1 / ±1000.
                         <div className="menu-tile__var">
                           <div className="menu-tile__qty">
                             <button type="button" className="qty-btn" onClick={() => cart.adjustVariableQty(base, -0.1)} disabled={qty === 0}>
                               −
                             </button>
-                            <span className="qty-val">{qty}</span>
+                            <NumberEntry
+                              kind="qty"
+                              value={qty}
+                              onChange={(v) => cart.setVariableQty(base, v)}
+                              label={`${t('variable.qty')} — ${name}`}
+                            />
                             <button type="button" className="qty-btn" onClick={() => cart.adjustVariableQty(base, 0.1)}>
                               +
                             </button>
                           </div>
+                          <NumberEntry
+                            kind="price"
+                            value={linePrice}
+                            onChange={(v) => cart.setVariablePrice(base, v)}
+                            label={`${t('variable.price')} — ${name}`}
+                          />
                           <div className="menu-tile__qty menu-tile__pricectl">
                             <button type="button" className="qty-btn" onClick={() => cart.adjustVariablePrice(base, -1000)}>
                               −1k
@@ -594,7 +606,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
               {cart.items.map((i) => {
                 const step = i.isVariableQuantity ? 0.1 : 1
                 return (
-                  <li key={i.key} className={(i.isSoldOut ? 'cart-line--soldout' : '') + (i.isLeftover ? ' cart-line--leftover' : '')}>
+                  <li key={i.key} className={(i.isSoldOut ? 'cart-line--soldout' : '') + (i.isLeftover ? ' cart-line--leftover' : '') + (i.isVariableQuantity ? ' cart-line--var' : '')}>
                     <span className="name">
                       {i.name}
                       {i.isLeftover && <span className="cart-tag">🗑️ {t('cart.leftover')}</span>}
@@ -602,14 +614,34 @@ export function CheckoutPanel({ session }: { session: Session }) {
                       {i.isSoldOut && <span className="cart-tag cart-tag--bad">🚫 {t('cart.soldOut')}</span>}
                     </span>
                     <span className="qty">
-                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty - step).toFixed(1)))}>
+                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty - step).toFixed(3)))}>
                         −
                       </button>
-                      {i.qty}
-                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty + step).toFixed(1)))}>
+                      {i.isVariableQuantity ? (
+                        <NumberEntry
+                          kind="qty"
+                          value={i.qty}
+                          onChange={(v) => cart.setVariableQty(i, v)}
+                          label={`${t('variable.qty')} — ${i.name}`}
+                        />
+                      ) : (
+                        i.qty
+                      )}
+                      <button type="button" onClick={() => cart.setQty(i.key, parseFloat((i.qty + step).toFixed(3)))}>
                         +
                       </button>
                     </span>
+                    {i.isVariableQuantity && (
+                      <>
+                        ×
+                        <NumberEntry
+                          kind="price"
+                          value={i.price}
+                          onChange={(v) => cart.setVariablePrice(i, v)}
+                          label={`${t('variable.price')} — ${i.name}`}
+                        />
+                      </>
+                    )}
                     <span className="muted cart-line__amt">{fmtMoney(i.price * i.qty)}</span>
                     <button
                       type="button"

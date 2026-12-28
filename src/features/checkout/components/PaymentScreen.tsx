@@ -84,7 +84,8 @@ export function PaymentScreen({
   const canConfirm = mode === 'single' ? Boolean(selectedMethod) && total >= 0 : splitValid
 
   // Cash-tendered stage: the amount that must be covered by cash.
-  const cashDue = mode === 'split' ? splitCashPortion : total
+  // Whole rupiah, as displayed: fractional quantities can leave a fraction nobody can pay.
+  const cashDue = Math.round(mode === 'split' ? splitCashPortion : total)
   const tendered = parseFloat(tenderedInput) || 0
   const change = tendered - cashDue
   const tenderedOk = tendered >= cashDue

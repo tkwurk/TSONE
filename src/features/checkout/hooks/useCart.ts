@@ -3,6 +3,9 @@ import { cartTotal, sellableItems, type CartItem } from '../types'
 
 const LEFTOVER_SUFFIX = '::leftover'
 
+/** Quantities keep up to 3 decimals (e.g. grams of a kg), without float noise. */
+const roundQty = (qty: number) => Math.max(0, Math.round(qty * 1000) / 1000)
+
 /** Isolated cart state + operations (kept out of the view component). */
 export function useCart() {
   const [items, setItems] = useState<CartItem[]>([])
@@ -74,13 +77,13 @@ export function useCart() {
     setItems((prev) => {
       const i = prev.findIndex((p) => p.key === base.key)
       if (i >= 0) {
-        const qty = Math.max(0, parseFloat((prev[i].qty + delta).toFixed(1)))
+        const qty = roundQty(prev[i].qty + delta)
         if (qty === 0) return prev.filter((_, idx) => idx !== i)
         const next = [...prev]
         next[i] = { ...next[i], qty }
         return next
       }
-      const qty = Math.max(0, parseFloat(delta.toFixed(1)))
+      const qty = roundQty(delta)
       if (qty === 0) return prev
       return [...prev, { ...base, qty, isVariableQuantity: true }]
     })
@@ -100,8 +103,27 @@ export function useCart() {
     })
   }, [])
 
+  /** Typed quantity for a variable-quantity product; 0 removes the line. */
+  const setVariableQty = useCallback((base: Omit<CartItem, 'qty'>, value: number) => {
+    const qty = roundQty(value)
+    setItems((prev) => {
+      if (qty === 0) return prev.filter((p) => p.key !== base.key)
+      if (prev.some((p) => p.key === base.key)) return prev.map((p) => (p.key === base.key ? { ...p, qty } : p))
+      return [...prev, { ...base, qty, isVariableQuantity: true }]
+    })
+  }, [])
+
+  /** Typed price for a variable-quantity product; starts a line of 1 if there is none. */
+  const setVariablePrice = useCallback((base: Omit<CartItem, 'qty'>, value: number) => {
+    const price = Math.max(0, value)
+    setItems((prev) => {
+      if (prev.some((p) => p.key === base.key)) return prev.map((p) => (p.key === base.key ? { ...p, price } : p))
+      return [...prev, { ...base, price, qty: 1, isVariableQuantity: true }]
+    })
+  }, [])
+
   const total = useMemo(() => cartTotal(items), [items])
-  const count = useMemo(() => sellableItems(items).reduce((sum, i) => sum + i.qty, 0), [items])
+  const count = useMemo(() => roundQty(sellableItems(items).reduce((sum, i) => sum + i.qty, 0)), [items])
   const qtyOf = useCallback((key: string) => items.find((p) => p.key === key)?.qty ?? 0, [items])
   const priceOf = useCallback((key: string) => items.find((p) => p.key === key)?.price, [items])
 
@@ -118,6 +140,8 @@ export function useCart() {
     addCustom,
     adjustVariableQty,
     adjustVariablePrice,
+    setVariableQty,
+    setVariablePrice,
     total,
     count,
     qtyOf,
