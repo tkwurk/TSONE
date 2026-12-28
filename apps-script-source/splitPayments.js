@@ -10,6 +10,11 @@
 var SPLIT_PAYMENT_LABEL = 'Split';
 var SPLIT_DETAIL_HEADER = 'Split Detail';
 
+/** Drops float noise (0.3 - 0.1 = 0.19999…) without rounding real amounts. */
+function cleanAmount_(n) {
+  return Math.round(n * 1e6) / 1e6;
+}
+
 /**
  * Shares the order's payments out over its lines, in order, so every line is
  * fully covered and the shares add up to the payments exactly.
@@ -29,8 +34,8 @@ function splitDetailPerLine_(splits, lineTotals) {
     while (need > 0 && next < legs.length) {
       var take = Math.min(need, legs[next].left);
       if (take > 0) parts.push(legs[next].method + '=' + take);
-      need -= take;
-      legs[next].left -= take;
+      need = cleanAmount_(need - take);
+      legs[next].left = cleanAmount_(legs[next].left - take);
       if (legs[next].left <= 0) next++;
     }
     return parts.join('; ');
@@ -56,9 +61,9 @@ function orderPaymentLegs_(payment, detail, total) {
     var value = Number(part.slice(at + 1)) || 0;
     if (!method || value <= 0 || /^(cash|tunai)$/i.test(method)) return;
     legs.push({ method: method, amount: value });
-    nonCash += value;
+    nonCash = cleanAmount_(nonCash + value);
   });
-  if (amount > nonCash) legs.unshift({ method: 'Cash', amount: amount - nonCash });
+  if (amount > nonCash) legs.unshift({ method: 'Cash', amount: cleanAmount_(amount - nonCash) });
   return legs;
 }
 

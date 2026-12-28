@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs, TextArea, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { getCurrency } from '@/lib/currency'
 import { fetchPaymentMethodsForModule, paymentIcon } from '@/features/checkout'
 import type { PaymentMethod } from '@/features/checkout'
 import { DailyCashReport } from './DailyCashReport'
@@ -127,7 +128,7 @@ export function DepositsPanel({ auth }: { auth: AuthContext }) {
         <>
           <FormRow>
             <Field label={t('dep.amount')}>
-              <TextInput type="number" inputMode="numeric" min={0} step={1000} value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <TextInput type="number" inputMode={getCurrency().decimals ? 'decimal' : 'numeric'} min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </Field>
             <Field label={t('dep.account')}>
               <Select value={account} onChange={(e) => setAccount(e.target.value)}>

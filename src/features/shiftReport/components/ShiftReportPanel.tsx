@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs, TextArea, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { getCurrency } from '@/lib/currency'
 import { fmtTimeOnly } from '@/lib/dates'
 import {
   getShiftReport,
@@ -176,9 +177,9 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
               <Field label={t('shift.countedCash')}>
                 <TextInput
                   type="number"
-                  inputMode="numeric"
+                  inputMode={getCurrency().decimals ? 'decimal' : 'numeric'}
                   min={0}
-                  step={1000}
+                  step="any"
                   value={counted}
                   onChange={(e) => setCounted(e.target.value)}
                 />

@@ -45,6 +45,7 @@ export type ApiEventType =
   | 'outlet.setup.requested'
   | 'outlet.registry.requested'
   | 'outlet.registered'
+  | 'outlet.settings.requested'
   | 'supplier.list.requested'
   | 'supplier.saved'
   | 'purchase.account.changed'

@@ -20,6 +20,7 @@
  *   outlet.setup.requested    → SetupWorker.createOutletSpreadsheet (new store via Repo)
  *   outlet.registry.requested → SetupWorker.listOutlets   (public read)
  *   outlet.registered         → SetupWorker.registerOutlet (admin, write via Repo)
+ *   outlet.settings.requested → SetupWorker.getOutletSettings (any signed-in user, read)
  *
  * Depends on existing globals: requireAdmin_, SHEETS, SHEET_HEADER_ROWS,
  * rowFromPerson_ (people.js), writeAuditLog_ (auditLog.js),
@@ -68,13 +69,23 @@ var SetupWorker = {
       spreadsheetId: store.id,
       spreadsheetUrl: store.url,
       tabs: store.tables,
-      adminUsername: input.admin.personId
+      adminUsername: input.admin.personId,
+      currency: input.currency
     }, 'OUTLET_SETUP_OK');
     putIdempotentResult_(idemKey, result, 21600);
     try {
-      writeAuditLog_(session.username, 'CREATE_OUTLET_SPREADSHEET', input.outlet, JSON.stringify({ spreadsheetId: store.id, title: input.title }));
+      writeAuditLog_(session.username, 'CREATE_OUTLET_SPREADSHEET', input.outlet, JSON.stringify({ spreadsheetId: store.id, title: input.title, currency: input.currency }));
     } catch (e) { /* audit is best effort */ }
     return result;
+  },
+
+  // Copilot: Read-only settings of this outlet for the client: its main currency
+  // and that currency's decimals. The main currency is set when the outlet is
+  // created and never changes, so there is no event that writes it.
+  getOutletSettings: function (payload, ctx) {
+    requireAuth_(payload);
+    var currency = outletCurrency_();
+    return apiOk({ currency: { code: currency.code, decimals: currency.decimals, defined: currency.defined } }, 'OUTLET_SETTINGS_OK');
   },
 
   // Copilot: Public outlet list for the login screen and the deploy script: every
@@ -149,6 +160,9 @@ var SetupWorker = {
     var title = str(p.title) || ('TS ' + outlet);
     if (title.length > 100) return { error: 'Spreadsheet name is too long (max 100 characters).' };
 
+    var currency = normalizeCurrencyCode_(p.currency);
+    if (!currency) return { error: 'Choose the main currency. It cannot be changed later.' };
+
     var a = p.admin || {};
     var admin = { personId: str(a.personId), displayName: str(a.displayName), pin: str(a.pin), email: str(a.email) };
     if (!/^[A-Za-z0-9._-]{2,40}$/.test(admin.personId)) return { error: 'Admin username must be 2–40 letters, numbers, ".", "-" or "_".' };
@@ -198,7 +212,7 @@ var SetupWorker = {
     }
     if (!accounts.some(function (x) { return x.type === 'Deposit'; })) return { error: 'Add at least one deposit account.' };
 
-    return { outlet: outlet, title: title, admin: admin, methods: methods, accounts: accounts, attendance: !!p.attendance };
+    return { outlet: outlet, title: title, currency: currency, admin: admin, methods: methods, accounts: accounts, attendance: !!p.attendance };
   },
 
   /** Header row of this outlet's tab, or the template when the tab is missing/empty. */
@@ -248,7 +262,8 @@ var SetupWorker = {
       { collection: 'EXPENSES', headers: this._headers_('EXPENSES', SHEET_HEADER_ROWS.EXPENSES), rows: [] },
       { collection: 'ACCOUNTS', headers: accHeaders, rows: accRows },
       { collection: 'PAYMENT_METHOD', headers: pmHeaders, rows: pmRows },
-      { collection: 'PURCHASES', headers: this._headers_('PURCHASES', T.PURCHASES), rows: [] }
+      { collection: 'PURCHASES', headers: this._headers_('PURCHASES', T.PURCHASES), rows: [] },
+      { collection: 'OUTLET_SETTINGS', headers: OUTLET_SETTINGS_HEADERS.slice(), rows: [toObj(OUTLET_SETTINGS_HEADERS, [MAIN_CURRENCY_KEY, input.currency])] }
     ];
     if (input.attendance) {
       tables.push({ collection: 'ATTENDANCE', headers: SHEET_HEADER_ROWS.ATTENDANCE.slice(), rows: [] });

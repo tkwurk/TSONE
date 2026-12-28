@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Panel, Select, SubTabs, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { cleanSum, getCurrency, lineTotal, roundMoney } from '@/lib/currency'
 import { fetchPaymentMethodsForModule, paymentIcon } from '@/features/checkout'
 import type { PaymentMethod } from '@/features/checkout'
 import { PurchasingHistoryPanel } from './PurchasingHistoryPanel'
@@ -190,19 +191,19 @@ function BuyPanel({
     if (field === 'total') {
       next.totalTyped = total > 0
       if (total > 0 && qty > 0) {
-        price = Math.round(total / qty)
+        price = roundMoney(total / qty)
         next.price = String(price)
       }
     } else if (field === 'qty') {
       if (next.totalTyped && total > 0 && qty > 0) {
-        price = Math.round(total / qty)
+        price = roundMoney(total / qty)
         next.price = String(price)
       } else {
-        next.total = qty > 0 && price > 0 ? String(Math.round(qty * price)) : ''
+        next.total = qty > 0 && price > 0 ? String(roundMoney(qty * price)) : ''
       }
     } else {
       next.totalTyped = false
-      next.total = qty > 0 && price > 0 ? String(Math.round(qty * price)) : ''
+      next.total = qty > 0 && price > 0 ? String(roundMoney(qty * price)) : ''
     }
 
     setDraft((d) => ({ ...d, [base.key]: next }))
@@ -235,7 +236,7 @@ function BuyPanel({
     setCartOpen(true)
   }
 
-  const total = cart.reduce((s, c) => s + c.price * c.qty, 0)
+  const total = cleanSum(cart.reduce((s, c) => s + lineTotal(c.price, c.qty), 0))
 
   const proceed = async () => {
     if (!account) return setMsg({ tone: 'error', text: t('purch.noAccount') })
@@ -356,18 +357,18 @@ function BuyPanel({
                       const base = toItem(r as BuyProduct)
                       const line = lineOf(base.key)
                       if (!base.isVariable) {
-                        const tot = line ? line.qty * line.price : 0
+                        const tot = line ? lineTotal(line.price, line.qty) : 0
                         return tot ? <span style={{ color: tot < 0 ? '#dc2626' : undefined, fontWeight: 600 }}>{fmtMoney(Math.abs(tot))}</span> : ''
                       }
                       return (
                         <input
                           className="ss-input"
                           type="number"
-                          inputMode="numeric"
+                          inputMode={getCurrency().decimals ? 'decimal' : 'numeric'}
                           min={0}
-                          step={1000}
+                          step="any"
                           placeholder={t('purch.enterTotal')}
-                          value={draft[base.key]?.total ?? (line ? String(Math.round(Math.abs(line.qty * line.price))) : '')}
+                          value={draft[base.key]?.total ?? (line ? String(roundMoney(Math.abs(line.qty * line.price))) : '')}
                           onChange={(e) => editVariable(base, 'total', e.target.value)}
                         />
                       )
@@ -385,9 +386,9 @@ function BuyPanel({
                         <input
                           className="ss-input"
                           type="number"
-                          inputMode="numeric"
+                          inputMode={getCurrency().decimals ? 'decimal' : 'numeric'}
                           min={0}
-                          step={1}
+                          step="any"
                           placeholder={String(Math.abs(base.price) || 0)}
                           value={draft[base.key]?.price ?? (line ? String(Math.abs(line.price)) : '')}
                           onChange={(e) => editVariable(base, 'price', e.target.value)}
@@ -499,7 +500,7 @@ function BuyPanel({
                     </span>
                     <span className="muted" style={{ color: c.price < 0 ? '#dc2626' : undefined }}>
                       {c.price < 0 ? '−' : ''}
-                      {fmtMoney(Math.abs(c.price * c.qty))}
+                      {fmtMoney(Math.abs(lineTotal(c.price, c.qty)))}
                     </span>
                     <button type="button" className="soldout-btn" onClick={() => removeLine(c.key)} aria-label="Remove">
                       ✕

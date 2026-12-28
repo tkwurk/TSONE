@@ -18,7 +18,7 @@ function validateOrderCart_(order) {
 }
 
 function buildOrderItemRow_(timestamp, uniqueOrderNumber, item, order, session, resolvedOutlet) {
-  var itemTotal = Number(item.price) * Number(item.qty);
+  var itemTotal = moneyLineTotal_(item.qty, item.price);
   var productCode = generateProductCode(item);
   var outlet = resolvedOutlet || session.outlet || '';
   var payment = order.payment;
@@ -152,7 +152,7 @@ function buildAutoDepositRows_(order, session, timestamp, generatedOrderNumbers)
     // This allows individual order items to be deleted with their corresponding deposit.
     if (order.items && Array.isArray(order.items)) {
       order.items.forEach(function(item) {
-        var itemAmount = (Number(item.price) || 0) * (Number(item.qty) || 0);
+        var itemAmount = moneyLineTotal_(item.qty, item.price);
         pushDeposit(order.payment, itemAmount, order.destinationAccount, order.autoDeposit);
       });
     } else {
@@ -299,7 +299,7 @@ function saveMissedOrdersSecure(params) {
     var baseOrderNumber = (data.orderNumber || 'MISS-' + timestamp.getTime()).replace(/-\d{3}$/, '');
     var rows = [];
     items.forEach(function(item, index) {
-      var itemTotal = (item.price || 0) * (item.qty || 0);
+      var itemTotal = moneyLineTotal_(item.qty, item.price);
       var itemNumber = String(index + 1).padStart(3, '0');
       var uniqueNumber = 'MISS-' + baseOrderNumber + '-' + itemNumber;
       var productCode = typeof generateProductCode === 'function' ? generateProductCode(item) : (item.name || '');

@@ -1,3 +1,4 @@
+import { cleanSum, lineTotal } from '@/lib/currency'
 import { useCallback, useState } from 'react'
 import { getSelectedOutlet } from '@/services/api'
 import type { CartItem } from '../types'
@@ -54,7 +55,7 @@ export function useParkedOrders(username: string) {
         identifier: identifier.trim(),
         items,
         payment,
-        total: items.reduce((s, i) => s + i.price * i.qty, 0),
+        total: cleanSum(items.reduce((s, i) => s + lineTotal(i.price, i.qty), 0)),
         parkedAt: new Date().toISOString(),
       }
       persist([order, ...orders])

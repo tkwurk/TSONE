@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { cleanSum } from '@/lib/currency'
 import { cartTotal, sellableItems, type CartItem } from '../types'
 
 const LEFTOVER_SUFFIX = '::leftover'
@@ -89,17 +90,17 @@ export function useCart() {
     })
   }, [])
 
-  /** Mirrors adjustVariablePrice(): price in steps (e.g. ±1000), floored at 0. */
+  /** Mirrors adjustVariablePrice(): price in steps (priceStep(), e.g. ±1000), floored at 0. */
   const adjustVariablePrice = useCallback((base: Omit<CartItem, 'qty'>, delta: number) => {
     setItems((prev) => {
       const i = prev.findIndex((p) => p.key === base.key)
       if (i >= 0) {
         const next = [...prev]
-        next[i] = { ...next[i], price: Math.max(0, next[i].price + delta) }
+        next[i] = { ...next[i], price: Math.max(0, cleanSum(next[i].price + delta)) }
         return next
       }
       // No line yet: start one at the smallest step so the adjusted price is kept.
-      return [...prev, { ...base, price: Math.max(0, base.price + delta), qty: 0.1, isVariableQuantity: true }]
+      return [...prev, { ...base, price: Math.max(0, cleanSum(base.price + delta)), qty: 0.1, isVariableQuantity: true }]
     })
   }, [])
 

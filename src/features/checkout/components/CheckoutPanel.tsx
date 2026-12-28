@@ -4,6 +4,7 @@ import { Badge, Button, Notice, Panel } from '@/components/ui'
 import { fetchProducts, productName, type ProductRow } from '@/features/catalog'
 import type { Session } from '@/features/auth'
 import { useI18n } from '@/i18n'
+import { getCurrency, lineTotal, priceStep } from '@/lib/currency'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { useCart } from '../hooks/useCart'
 import { useParkedOrders } from '../hooks/useParkedOrders'
@@ -42,6 +43,8 @@ type Step = 'cart' | 'payment'
  */
 export function CheckoutPanel({ session }: { session: Session }) {
   const { t, fmtMoney } = useI18n()
+  const pStep = priceStep()
+  const pStepLabel = pStep >= 1000 ? `${pStep / 1000}k` : pStep
   const configured = Boolean(apiConfig.appsScriptUrl)
   const cart = useCart()
 
@@ -457,7 +460,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
                       </span>
 
                       {isVar ? (
-                        // Variable-quantity product: type qty and price, or step by 0.1 / ±1000.
+                        // Variable-quantity product: type qty and price, or step by 0.1 / the price step.
                         <div className="menu-tile__var">
                           <div className="menu-tile__qty">
                             <button type="button" className="qty-btn" onClick={() => cart.adjustVariableQty(base, -0.1)} disabled={qty === 0}>
@@ -480,12 +483,12 @@ export function CheckoutPanel({ session }: { session: Session }) {
                             label={`${t('variable.price')} — ${name}`}
                           />
                           <div className="menu-tile__qty menu-tile__pricectl">
-                            <button type="button" className="qty-btn" onClick={() => cart.adjustVariablePrice(base, -1000)}>
-                              −1k
+                            <button type="button" className="qty-btn" onClick={() => cart.adjustVariablePrice(base, -pStep)}>
+                              −{pStepLabel}
                             </button>
                             <span className="muted">{t('variable.price')}</span>
-                            <button type="button" className="qty-btn" onClick={() => cart.adjustVariablePrice(base, 1000)}>
-                              +1k
+                            <button type="button" className="qty-btn" onClick={() => cart.adjustVariablePrice(base, pStep)}>
+                              +{pStepLabel}
                             </button>
                           </div>
                         </div>
@@ -552,9 +555,9 @@ export function CheckoutPanel({ session }: { session: Session }) {
                   />
                   <input
                     type="number"
-                    inputMode="numeric"
+                    inputMode={getCurrency().decimals ? 'decimal' : 'numeric'}
                     min={0}
-                    step={1000}
+                    step="any"
                     value={customPrice}
                     onChange={(e) => setCustomPrice(e.target.value)}
                     placeholder={t('custom.price')}
@@ -642,7 +645,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
                         />
                       </>
                     )}
-                    <span className="muted cart-line__amt">{fmtMoney(i.price * i.qty)}</span>
+                    <span className="muted cart-line__amt">{fmtMoney(lineTotal(i.price, i.qty))}</span>
                     <button
                       type="button"
                       className={'soldout-btn' + (i.isSoldOut ? ' soldout-btn--active' : '')}

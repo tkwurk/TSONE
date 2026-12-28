@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n'
+import { lineTotal } from '@/lib/currency'
 import { Button } from '@/components/ui'
 import type { Receipt } from '../hooks/useLastReceipt'
 import { buildReceiptBytes, isAndroid, sendToRawBT } from '../escpos'
@@ -11,7 +12,7 @@ import './receipt.css'
  * portal directly under #root so the print stylesheet can isolate it.
  */
 export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
-  const { t, lang, fmtNum } = useI18n()
+  const { t, lang, fmtAmount } = useI18n()
   const locale = lang === 'id' ? 'id-ID' : 'en-US'
   const when = new Date(receipt.at)
   const host = document.getElementById('root') ?? document.body
@@ -60,7 +61,7 @@ export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: 
           <div key={i.key} className="receipt__row">
             <div className="receipt__name">{i.name}</div>
             <div className="receipt__qty">{i.qty}x</div>
-            <div className="receipt__amt">{fmtNum(i.price * i.qty)}</div>
+            <div className="receipt__amt">{fmtAmount(lineTotal(i.price, i.qty))}</div>
           </div>
         ))}
         <div className="receipt__rule" />
@@ -68,23 +69,23 @@ export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: 
           <>
             <div className="receipt__row">
               <div className="receipt__name">{t('receipt.subtotal')}</div>
-              <div className="receipt__amt">{fmtNum(receipt.subtotal ?? receipt.total + (receipt.discount ?? 0))}</div>
+              <div className="receipt__amt">{fmtAmount(receipt.subtotal ?? receipt.total + (receipt.discount ?? 0))}</div>
             </div>
             <div className="receipt__row">
               <div className="receipt__name">{t('receipt.discount')}</div>
-              <div className="receipt__amt">-{fmtNum(receipt.discount ?? 0)}</div>
+              <div className="receipt__amt">-{fmtAmount(receipt.discount ?? 0)}</div>
             </div>
           </>
         )}
         <div className="receipt__row receipt__bold receipt__total">
           <div className="receipt__name">{t('checkout.total')}</div>
-          <div className="receipt__amt">{fmtNum(receipt.total)}</div>
+          <div className="receipt__amt">{fmtAmount(receipt.total)}</div>
         </div>
         {receipt.paymentSplits?.length ? (
           receipt.paymentSplits.map((s) => (
             <div key={s.method} className="receipt__row">
               <div className="receipt__name">{s.method}</div>
-              <div className="receipt__amt">{fmtNum(s.amount)}</div>
+              <div className="receipt__amt">{fmtAmount(s.amount)}</div>
             </div>
           ))
         ) : (
@@ -97,11 +98,11 @@ export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: 
           <>
             <div className="receipt__row">
               <div className="receipt__name">{t('receipt.paid')}</div>
-              <div className="receipt__amt">{fmtNum(receipt.cashTendered)}</div>
+              <div className="receipt__amt">{fmtAmount(receipt.cashTendered)}</div>
             </div>
             <div className="receipt__row receipt__bold">
               <div className="receipt__name">{t('receipt.change')}</div>
-              <div className="receipt__amt">{fmtNum(receipt.changeAmount ?? 0)}</div>
+              <div className="receipt__amt">{fmtAmount(receipt.changeAmount ?? 0)}</div>
             </div>
           </>
         )}

@@ -1,3 +1,4 @@
+import { cleanSum, lineTotal } from '@/lib/currency'
 import { callApi, callPositional, callSecure, rpc } from '@/services/api'
 import type { ApiEnvelope, AuthContext } from '@/services/api'
 
@@ -179,7 +180,7 @@ export function recordPurchase(
     mode: i.mode ?? '',
     isMisc: i.isMisc === true,
   }))
-  const total = items.reduce((s, i) => s + i.price * i.qty, 0)
+  const total = cleanSum(items.reduce((s, i) => s + lineTotal(i.price, i.qty), 0))
   return callSecure<{ purchaseId?: string }>(
     'recordPurchaseSecure',
     { id, items, account: p.account, total, payment: p.payment, timestamp: new Date().toISOString() },

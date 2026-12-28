@@ -219,6 +219,8 @@ export interface OutletSetupMethod {
 export interface OutletSetupAnswers {
   outlet: string
   title: string
+  /** Main currency; fixed once the outlet is created. */
+  currency: string
   admin: { personId: string; displayName: string; pin: string; email: string }
   paymentMethods: OutletSetupMethod[]
   accounts: { name: string; type: AccountType }[]
@@ -230,6 +232,7 @@ export interface OutletSetupResult {
   spreadsheetUrl: string
   tabs: string[]
   adminUsername: string
+  currency?: string
 }
 /** Reuse the same `requestId` when retrying, so the spreadsheet is created once. */
 export const createOutletSpreadsheet = (answers: OutletSetupAnswers, requestId: string, auth: AuthContext) =>

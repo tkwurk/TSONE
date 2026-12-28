@@ -112,7 +112,7 @@ var ShiftWorker = {
 
     var notes = String(payload.notes || '').slice(0, 500);
     var reportId = 'SHIFT-' + now.getTime();
-    var variance = Math.round(counted - expected);
+    var variance = roundMoney_(counted - expected);
 
     Repo.ensureTable('SHIFT_REPORTS', SHIFT_REPORT_HEADERS);
     Repo.appendObjects('SHIFT_REPORTS', {

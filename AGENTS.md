@@ -67,7 +67,7 @@ Data (Google Sheets today)            → swappable for Firestore / Postgres lat
 | Inventory Worker | Stock ledger + restock; the supplier list (`Suppliers`: contact details, active flag) that feeds the product form; moving a purchase line to another Expense/Investment account | Sales pricing, reporting |
 | Reporting Worker | Report/summary generation; derived report tables kept incrementally (`DailyCashWarehouse`, `WarehouseState` — see `cashWarehouse.js`) | Writing transactional data |
 | Shift Worker | Shift handover reports (`ShiftReports`): expected vs counted cash, kitchen confirmation | Stock, sales, pricing |
-| Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`) | Touching the current outlet's data, binding scripts or deploying |
+| Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`); the outlet's fixed main currency (`OutletSettings`, read-only after creation) | Touching the current outlet's data, binding scripts or deploying |
 | Notification Worker | Push subscriptions (`PushSubscriptions`) and push delivery via FCM | Deciding business events; must never throw into the caller |
 | Reflection Agent | Validation, compliance, reconciliation | Mutating business data |
 | Error Handler | Logging, retry, alerting | Business decisions |
@@ -85,7 +85,7 @@ calls `Repo`. Known events include `checkout.completed`, `stock.updated`,
 `push.subscribed`, `push.unsubscribed`, `push.test.requested`,
 `cooking.audit.requested`, `cash.daily.requested`,
 `report.requested`, `purchase.recorded`, `outlet.setup.requested`,
-`outlet.registry.requested`, `outlet.registered`, `supplier.list.requested`,
+`outlet.registry.requested`, `outlet.registered`, `outlet.settings.requested`, `supplier.list.requested`,
 `supplier.saved`, `purchase.account.changed`, and `order.payment.changed`.
 Keep the `// Copilot:` intent comment above each worker method.
 
@@ -142,6 +142,17 @@ them up in the People/roles sheet, and enforces `requirePermission_` before acti
   registry (cached in localStorage); `npm run deploy` merges
   `outlets.local.json` with it. A new outlet's first code push is
   `npm run deploy <NAME> script=<scriptId>`, then register it in Admin ▸ New outlet.
+
+## Main currency
+- Each outlet has **one main currency**, chosen in the new-outlet wizard and stored
+  in its `OutletSettings` tab (`MAIN_CURRENCY`). It **MUST NOT** be changed after the
+  outlet is created: no event writes it, because every saved amount is in it.
+  Outlets without the tab use rupiah (IDR).
+- Server: `currency.gs` owns it. Round amounts with `roundMoney_` and compute line
+  totals with `moneyLineTotal_`, never `Math.round`.
+- Client: `src/lib/currency.ts` (`roundMoney`, `lineTotal`, `cleanSum`) and
+  `useI18n()` (`fmtMoney`, `fmtAmount`, `moneySymbol`). Never hard-code "Rp", 1000
+  steps or whole-number amounts. The currency loads before any amount is shown.
 
 ## Dates & timezone (client rule)
 The business runs in the Apps Script project timezone (`appsscript.json`

@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { currencySymbol, moneyFormat, useCurrency } from '@/lib/currency'
 import { dict, type Lang } from './dict'
 
 export interface I18n {
@@ -13,8 +14,12 @@ export interface I18n {
   setLang: (l: Lang) => void
   /** Translate a key; falls back to English, then the key itself. */
   t: (key: string) => string
-  /** Currency (IDR) formatted for the active locale, e.g. "Rp 8.000". */
+  /** Amount in the outlet's main currency for the active locale, e.g. "Rp 8.000". */
   fmtMoney: (n: number) => string
+  /** Same, without the currency symbol (receipts, dense tables). */
+  fmtAmount: (n: number) => string
+  /** The main currency's symbol for the active locale, e.g. "Rp". */
+  moneySymbol: string
   /** Number formatted for the active locale. */
   fmtNum: (n: number) => string
 }
@@ -32,12 +37,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     setLangState(l)
   }, [])
 
+  const currency = useCurrency()
   const value = useMemo<I18n>(() => {
     const locale = lang === 'id' ? 'id-ID' : 'en-US'
-    const money = new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency: 'IDR',
-      maximumFractionDigits: 0,
+    const money = moneyFormat(locale, currency)
+    const amount = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: currency.decimals,
+      maximumFractionDigits: currency.decimals,
     })
     const num = new Intl.NumberFormat(locale)
     return {
@@ -45,9 +51,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       setLang,
       t: (key) => dict[lang]?.[key] ?? dict.en[key] ?? key,
       fmtMoney: (n) => money.format(Number.isFinite(n) ? n : 0),
+      fmtAmount: (n) => amount.format(Number.isFinite(n) ? n : 0),
+      moneySymbol: currencySymbol(locale, currency),
       fmtNum: (n) => num.format(Number.isFinite(n) ? n : 0),
     }
-  }, [lang, setLang])
+  }, [lang, setLang, currency])
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }

@@ -62,11 +62,11 @@ var ReportingWorker = {
       t.cashDeposits += Number(r.depositsTransfer) || 0;
     });
     return {
-      expected: Math.round(t.cashSales - t.cashExpenses - t.cashPurchases - t.cashDeposits),
-      cashSales: Math.round(t.cashSales),
-      cashExpenses: Math.round(t.cashExpenses),
-      cashPurchases: Math.round(t.cashPurchases),
-      cashDeposits: Math.round(t.cashDeposits),
+      expected: roundMoney_(t.cashSales - t.cashExpenses - t.cashPurchases - t.cashDeposits),
+      cashSales: roundMoney_(t.cashSales),
+      cashExpenses: roundMoney_(t.cashExpenses),
+      cashPurchases: roundMoney_(t.cashPurchases),
+      cashDeposits: roundMoney_(t.cashDeposits),
       from: from,
       to: to,
       stale: !sync.ok

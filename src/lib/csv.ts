@@ -4,6 +4,7 @@
  * are never sent back to the server.
  */
 import { localDate } from './dates'
+import { currencySymbol, getCurrency } from './currency'
 
 export type CsvCell = string | number
 
@@ -29,7 +30,11 @@ export function toCsv(rows: CsvCell[][]): string {
  * times, codes with leading zeros, percentages) stays text.
  */
 export function parseDisplayNumber(text: string, lang: string): number | null {
-  let s = text.replace(/[\s  ]/g, '').replace(/^(-|−)?(Rp|IDR)/i, '$1').replace(/−/g, '-')
+  let s = text.replace(/[\s  ]/g, '').replace(/−/g, '-')
+  // Drop the main currency's symbol or code ("Rp", "US$", "SGD"), nothing else: "TS4" is not a number.
+  const sign = s.startsWith('-') ? '-' : ''
+  const symbol = [currencySymbol('id-ID'), currencySymbol('en-US'), getCurrency().code].find((c) => s.startsWith(sign + c))
+  if (symbol) s = sign + s.slice(sign.length + symbol.length)
   if (!s) return null
   const group = lang === 'id' ? '.' : ','
   const dec = lang === 'id' ? ',' : '.'

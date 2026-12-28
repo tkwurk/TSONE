@@ -1,3 +1,4 @@
+import { cleanSum, lineTotal, roundMoney } from '@/lib/currency'
 import { productName, type ProductRow } from '@/features/catalog'
 
 export interface CartItem {
@@ -21,7 +22,7 @@ export interface CartItem {
 /** Lines that are actually sold (not sold-out). */
 export const sellableItems = (items: CartItem[]) => items.filter((i) => !i.isSoldOut)
 export const missedItems = (items: CartItem[]) => items.filter((i) => i.isSoldOut)
-export const cartTotal = (items: CartItem[]) => sellableItems(items).reduce((s, i) => s + i.price * i.qty, 0)
+export const cartTotal = (items: CartItem[]) => cleanSum(sellableItems(items).reduce((s, i) => s + lineTotal(i.price, i.qty), 0))
 
 /** Active payment method row from the PaymentMethod sheet (via getPaymentMethodsSecure). */
 export interface PaymentMethod {
@@ -95,7 +96,7 @@ export function resolveOpenCashDrawer(
 export function computeDiscount(subtotal: number, mode: DiscountMode, value: number): number {
   if (!(value > 0) || !(subtotal > 0)) return 0
   const raw = mode === 'percent' ? Math.min((subtotal * value) / 100, subtotal) : Math.min(value, subtotal)
-  return Math.max(0, Math.round(raw))
+  return Math.max(0, roundMoney(raw))
 }
 
 const CASH_LIKE = /^(cash|tunai)$/i

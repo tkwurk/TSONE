@@ -4,6 +4,7 @@ import { callSecure } from '@/services/api'
 import type { AuthContext } from '@/services/api'
 import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { lineTotal } from '@/lib/currency'
 
 interface AdminOrder {
   rowIndex: number
@@ -89,7 +90,7 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
       const o = orders.find((x) => x.rowIndex === Number(row))!
       const qty = e.qty !== undefined ? Number(e.qty) : o.qty
       const price = e.price !== undefined ? Number(e.price) : o.price
-      return { rowIndex: Number(row), qty, price, total: qty * price }
+      return { rowIndex: Number(row), qty, price, total: lineTotal(price, qty) }
     })
     setSaving(true)
     const r = await callSecure<{ updated?: number; errors?: string[]; depositsToCheck?: string[] }>(
@@ -200,7 +201,7 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
               const row = Number(r.rowIndex)
               const qty = Number(edits[row]?.qty) || Number(r.qty) || 0
               const price = Number(r.price) || 0
-              return fmtMoney(qty * price)
+              return fmtMoney(lineTotal(price, qty))
             },
           },
           { key: 'payment', label: t('checkout.payment') },

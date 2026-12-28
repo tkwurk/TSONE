@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { AuthContext } from '@/services/api'
-import { Button, Field, FormRow, Notice, Panel, TextInput } from '@/components/ui'
+import { Button, Field, FormRow, Notice, Panel, Select, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { CURRENCY_CODES } from '@/lib/currency'
 import {
   createOutletSpreadsheet,
   type AccountType,
@@ -31,10 +32,12 @@ const newRequestId = () => `outlet-${Date.now()}-${Math.random().toString(36).sl
 
 /** Admin ▸ New outlet: asks everything needed and creates the outlet's spreadsheet. */
 export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [step, setStep] = useState<Step>('outlet')
   const [outlet, setOutlet] = useState('')
   const [title, setTitle] = useState('')
+  // No default: it cannot be changed later, so the admin has to choose it.
+  const [currency, setCurrency] = useState('')
   const [admin, setAdmin] = useState({ personId: '', displayName: '', pin: '', pin2: '', email: '' })
   const [methods, setMethods] = useState<OutletSetupMethod[]>(DEFAULT_METHODS)
   const [accounts, setAccounts] = useState<Accounts>(DEFAULT_ACCOUNTS)
@@ -47,11 +50,13 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
 
   const code = outlet.trim().toUpperCase()
   const sheetName = title.trim() || `TS ${code}`
+  const currencyNames = new Intl.DisplayNames(lang, { type: 'currency' })
   const idx = STEPS.indexOf(step)
 
   const answers = (): OutletSetupAnswers => ({
     outlet: code,
     title: sheetName,
+    currency,
     admin: { personId: admin.personId.trim(), displayName: admin.displayName.trim(), pin: admin.pin, email: admin.email.trim() },
     paymentMethods: methods.map((m) => ({ ...m, name: m.name.trim() })).filter((m) => m.name),
     accounts: ACCOUNT_TYPES.flatMap((type) => accounts[type].map((name) => ({ name: name.trim(), type })).filter((a) => a.name)),
@@ -60,7 +65,7 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
 
   // Only checks that the form is filled in; the server validates the answers.
   const ready: Record<Step, boolean> = {
-    outlet: code.length >= 2,
+    outlet: code.length >= 2 && !!currency,
     admin: admin.personId.trim().length >= 2 && admin.pin.length >= 4 && admin.pin === admin.pin2,
     payments: methods.some((m) => m.name.trim() && m.modules.includes('selling')),
     accounts: accounts.Deposit.some((a) => a.trim()),
@@ -96,6 +101,7 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
     setStep('outlet')
     setOutlet('')
     setTitle('')
+    setCurrency('')
     setAdmin({ personId: '', displayName: '', pin: '', pin2: '', email: '' })
     setMethods(DEFAULT_METHODS)
     setAccounts(DEFAULT_ACCOUNTS)
@@ -111,6 +117,13 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
             📄 {sheetName}
           </a>
         </p>
+        {result.currency === currency ? (
+          <p>
+            {t('setup.currency')}: <b>{result.currency}</b>
+          </p>
+        ) : (
+          <Notice tone="error">{t('setup.currencyNotSaved')}</Notice>
+        )}
         <p className="muted">
           {t('setup.tabsCreated')}: {result.tabs.join(', ')}
         </p>
@@ -146,7 +159,18 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
             <Field label={t('setup.sheetName')}>
               <TextInput value={title} maxLength={100} placeholder={`TS ${code || 'AA1'}`} onChange={(e) => edit(setTitle)(e.target.value)} />
             </Field>
+            <Field label={t('setup.currency')}>
+              <Select value={currency} onChange={(e) => edit(setCurrency)(e.target.value)}>
+                <option value="">{t('setup.currencyChoose')}</option>
+                {CURRENCY_CODES.map((c) => (
+                  <option key={c} value={c}>
+                    {c} — {currencyNames.of(c)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
           </FormRow>
+          <Notice tone="warn">{t('setup.currencyFixed')}</Notice>
         </>
       )}
 
@@ -264,6 +288,9 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
           <ul>
             <li>
               {t('setup.outletCode')}: <b>{code}</b> · {t('setup.sheetName')}: <b>{sheetName}</b>
+            </li>
+            <li>
+              {t('setup.currency')}: <b>{currency}</b> ({t('setup.currencyFixed')})
             </li>
             <li>
               {t('setup.username')}: <b>{admin.personId}</b> ({t('setup.roleAdmin')})

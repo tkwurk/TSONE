@@ -111,7 +111,7 @@ function recordPurchase(purchase) {
         item.category || "",
         item.buyUnit || "",
         item.buyUnitSize || "",
-        Number(item.qty) * Number(item.price) || 0,
+        moneyLineTotal_(item.qty, item.price),
         purchase.account || "",
         purchaseOutlet,
         purchase.username || session.username || "",

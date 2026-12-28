@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { getCurrency } from '@/lib/currency'
 import { fetchPaymentMethodsForModule, paymentIcon } from '@/features/checkout'
 import type { PaymentMethod } from '@/features/checkout'
 import type { Account } from '@/features/purchasing'
@@ -108,7 +109,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
               <TextInput type="number" inputMode="decimal" min={0} step="any" value={qty} onChange={(e) => setQty(e.target.value)} />
             </Field>
             <Field label={t('inv.unitPrice')}>
-              <TextInput type="number" inputMode="numeric" min={0} step={1000} value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
+              <TextInput type="number" inputMode={getCurrency().decimals ? 'decimal' : 'numeric'} min={0} step="any" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
             </Field>
           </FormRow>
           <h4 className="muted">💳 {t('pay.method')}</h4>

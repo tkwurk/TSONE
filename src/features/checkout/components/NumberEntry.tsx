@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { getCurrency, roundMoney } from '@/lib/currency'
 
 /** "0,35" and "0.35" → 0.35 (up to 3 decimals); null while empty or incomplete. */
 function parseDecimal(text: string): number | null {
@@ -6,8 +7,12 @@ function parseDecimal(text: string): number | null {
   return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : null
 }
 
-/** Whole rupiah; separators are ignored, so "25.000" and "25,000" → 25000. */
+/**
+ * Without decimals (rupiah), separators are ignored: "25.000" and "25,000" → 25000.
+ * With decimals (dollars), the one separator allowed is the decimal point: "4,5" → 4.5.
+ */
 function parseMoney(text: string): number | null {
+  if (getCurrency().decimals) return parseDecimal(text)
   const digits = text.replace(/\D/g, '')
   return digits ? Number(digits) : null
 }
@@ -33,10 +38,12 @@ export function NumberEntry({
   const [draft, setDraft] = useState<string | null>(null)
   const [initial, setInitial] = useState(value)
   const parse = kind === 'qty' ? parseDecimal : parseMoney
-  const shown = String(kind === 'price' ? Math.round(value) : value)
+  const shown = String(kind === 'price' ? roundMoney(value) : value)
+  const decimals = kind === 'qty' ? 3 : getCurrency().decimals
+  const allowed = decimals ? new RegExp(`^\\d*[.,]?\\d{0,${decimals}}$`) : /^[\d.,\s]*$/
 
   const edit = (text: string) => {
-    if (kind === 'qty' ? !/^\d*[.,]?\d{0,3}$/.test(text) : !/^[\d.,\s]*$/.test(text)) return
+    if (!allowed.test(text)) return
     setDraft(text)
     const next = parse(text)
     if (next === null) onChange(initial)
@@ -52,7 +59,7 @@ export function NumberEntry({
     <input
       className={`num-entry num-entry--${kind}`}
       type="text"
-      inputMode={kind === 'qty' ? 'decimal' : 'numeric'}
+      inputMode={decimals ? 'decimal' : 'numeric'}
       autoComplete="off"
       aria-label={label}
       value={draft ?? shown}

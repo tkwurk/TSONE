@@ -237,7 +237,7 @@ function buildPnLBundle_(userOutlet, year) {
   var categories = Object.keys(categoryData).map(function(cat) {
     var d = categoryData[cat];
     var salesPct = totalSales > 0 ? d.sales / totalSales : 0;
-    var allocatedExpenses = Math.round(yearExpenses * salesPct);
+    var allocatedExpenses = roundMoney_(yearExpenses * salesPct);
     return {
       category: cat,
       sales: d.sales,
@@ -258,7 +258,7 @@ function buildPnLBundle_(userOutlet, year) {
     var monthCats = Object.keys(monthlyCategoryRaw[ym]).map(function(cat) {
       var d = monthlyCategoryRaw[ym][cat];
       var salesPct = monthSales > 0 ? d.sales / monthSales : 0;
-      var allocatedExpenses = Math.round(monthExp * salesPct);
+      var allocatedExpenses = roundMoney_(monthExp * salesPct);
       return {
         category: cat,
         sales: d.sales,

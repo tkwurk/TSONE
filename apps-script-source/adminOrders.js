@@ -373,7 +373,7 @@ function planDepositDelete_(depositData, line, autoDeposits) {
         found = { row: d + 1, amount: Number(depositData[d][1]) || 0 };
       }
     }
-    if (found && found.amount >= leg.amount) updates.push({ row: found.row, amount: found.amount - leg.amount });
+    if (found && found.amount >= leg.amount) updates.push({ row: found.row, amount: cleanAmount_(found.amount - leg.amount) });
     else missing = true;
   });
   return { updates: updates, unmatched: missing ? [line.orderNumber] : [] };
@@ -566,7 +566,7 @@ function planDepositEdits_(depositData, edits, autoDeposits) {
     } else if (rows.length === 1 && !claimed[rows[0].row]) {
       // Older orders: one deposit for the whole order. Move it by the difference.
       var current = amounts[rows[0].row] !== undefined ? amounts[rows[0].row] : rows[0].amount;
-      amounts[rows[0].row] = current + edit.newAmount - edit.oldAmount;
+      amounts[rows[0].row] = cleanAmount_(current + edit.newAmount - edit.oldAmount);
     } else if (rows.length || autoDeposits(edit.payment)) {
       unmatched.push(edit.orderNumber);
     }
@@ -636,7 +636,7 @@ function bulkUpdateOrders(params) {
             orderNumber: String(orderNumber || '').trim(),
             payment: payment,
             oldAmount: Number(before[COL_TOTAL - 1]) || 0,
-            newAmount: (Number(newQty) || 0) * (Number(newPrice) || 0)
+            newAmount: moneyLineTotal_(newQty, newPrice)
           });
         }
         updated++;

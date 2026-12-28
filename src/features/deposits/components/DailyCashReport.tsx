@@ -14,7 +14,7 @@ type Amounts = Omit<CashDailyDay, 'date' | 'month' | 'dailyNet'>
  */
 export function DailyCashReport({ auth }: { auth: AuthContext }) {
   const tableRef = useRef<HTMLDivElement>(null)
-  const { t, lang, fmtNum } = useI18n()
+  const { t, lang, fmtAmount } = useI18n()
   const [report, setReport] = useState<CashDailyReport | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -48,7 +48,7 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
   )
   const monthLabel = (key: string) => fmtMonth.format(new Date(`${key}-01T00:00:00Z`))
 
-  const num = (v: number) => fmtNum(Math.abs(Math.round(v || 0)))
+  const num = (v: number) => fmtAmount(Math.abs(v || 0))
   const pos = (v: number) => (v ? <span className="cd-pos">{num(v)}</span> : <span className="cd-zero">—</span>)
   const neg = (v: number) => (v ? <span className="cd-neg">{num(v)}</span> : <span className="cd-zero">—</span>)
   const net = (v: number) =>

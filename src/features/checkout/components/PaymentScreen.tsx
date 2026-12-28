@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button, Notice } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { cleanSum, getCurrency, lineTotal, priceStep, roundMoney } from '@/lib/currency'
 import type { CartItem, DiscountMode, PaymentDecision, PaymentMethod, PaymentSplit } from '../types'
 import { computeDiscount, isCashLike, isFreeMethod, paymentIcon, resolveOpenCashDrawer } from '../types'
 import './payment.css'
@@ -8,7 +9,9 @@ import './payment.css'
 type Mode = 'single' | 'split'
 type Stage = 'choose' | 'cash'
 
-const QUICK_CASH = [50000, 100000]
+/** Quick-cash notes: 50k / 100k for rupiah, 50 / 100 for dollars. */
+const quickCash = () => [priceStep() * 50, priceStep() * 100]
+const moneyInputMode = () => (getCurrency().decimals ? 'decimal' : 'numeric')
 
 /**
  * Payment step shown after "Submit order" — mirrors the original ui_checkout.html
@@ -33,8 +36,8 @@ export function PaymentScreen({
   onConfirm: (decision: PaymentDecision) => void
   onBack: () => void
 }) {
-  const { t, fmtMoney } = useI18n()
-  const subtotal = useMemo(() => items.reduce((s, i) => s + i.price * i.qty, 0), [items])
+  const { t, fmtMoney, moneySymbol } = useI18n()
+  const subtotal = useMemo(() => cleanSum(items.reduce((s, i) => s + lineTotal(i.price, i.qty), 0)), [items])
 
   const [mode, setMode] = useState<Mode>('single')
   const [stage, setStage] = useState<Stage>('choose')
@@ -65,8 +68,8 @@ export function PaymentScreen({
   // "Free" overrides any entered discount: the whole order is the discount.
   const discountValue = isFree ? subtotal : parseFloat(discountInput) || 0
   const effectiveMode: DiscountMode = isFree ? 'amount' : discountMode
-  const discount = isFree ? Math.round(subtotal) : computeDiscount(subtotal, discountMode, discountValue)
-  const total = subtotal - discount
+  const discount = isFree ? roundMoney(subtotal) : computeDiscount(subtotal, discountMode, discountValue)
+  const total = cleanSum(subtotal - discount)
   const hasDiscount = discount > 0
 
   const splitLines: PaymentSplit[] = useMemo(
@@ -77,17 +80,17 @@ export function PaymentScreen({
     [available, splits],
   )
   const splitSum = splitLines.reduce((s, l) => s + l.amount, 0)
-  const splitRemaining = subtotal - splitSum
+  const splitRemaining = cleanSum(subtotal - splitSum)
   const splitValid = splitLines.length >= 2 && splitRemaining === 0
   const splitCashPortion = splitLines.filter((s) => isCashLike(s.method)).reduce((a, s) => a + s.amount, 0)
 
   const canConfirm = mode === 'single' ? Boolean(selectedMethod) && total >= 0 : splitValid
 
   // Cash-tendered stage: the amount that must be covered by cash.
-  // Whole rupiah, as displayed: fractional quantities can leave a fraction nobody can pay.
-  const cashDue = Math.round(mode === 'split' ? splitCashPortion : total)
+  // Rounded as displayed (whole rupiah, cents): fractional quantities can leave a fraction nobody can pay.
+  const cashDue = roundMoney(mode === 'split' ? splitCashPortion : total)
   const tendered = parseFloat(tenderedInput) || 0
-  const change = tendered - cashDue
+  const change = cleanSum(tendered - cashDue)
   const tenderedOk = tendered >= cashDue
 
   const buildDecision = (cash?: { tendered: number; change: number }): PaymentDecision => {
@@ -141,7 +144,7 @@ export function PaymentScreen({
 
   const fillRemaining = (name: string) => {
     const others = splitLines.filter((s) => s.method !== name).reduce((s, l) => s + l.amount, 0)
-    setSplits((prev) => ({ ...prev, [name]: String(Math.max(0, subtotal - others)) }))
+    setSplits((prev) => ({ ...prev, [name]: String(Math.max(0, cleanSum(subtotal - others))) }))
   }
 
   if (stage === 'cash') {
@@ -172,7 +175,8 @@ export function PaymentScreen({
           <input
             className="pay__tendered"
             type="number"
-            inputMode="numeric"
+            inputMode={moneyInputMode()}
+            step="any"
             min={0}
             autoFocus
             value={tenderedInput}
@@ -183,9 +187,9 @@ export function PaymentScreen({
             <button type="button" onClick={() => setTenderedInput(String(cashDue))}>
               {t('pay.exact')}
             </button>
-            {QUICK_CASH.map((n) => (
-              <button key={n} type="button" onClick={() => setTenderedInput(String(tendered + n))}>
-                +{n / 1000}k
+            {quickCash().map((n) => (
+              <button key={n} type="button" onClick={() => setTenderedInput(String(cleanSum(tendered + n)))}>
+                +{n >= 1000 ? `${n / 1000}k` : n}
               </button>
             ))}
             <button type="button" onClick={() => setTenderedInput('')}>
@@ -228,7 +232,7 @@ export function PaymentScreen({
           <li key={i.key}>
             <span className="name">{i.name}</span>
             <span className="muted">{i.qty}×</span>
-            <span>{fmtMoney(i.price * i.qty)}</span>
+            <span>{fmtMoney(lineTotal(i.price, i.qty))}</span>
           </li>
         ))}
       </ul>
@@ -265,7 +269,7 @@ export function PaymentScreen({
                   className={discountMode === 'amount' ? 'active' : ''}
                   onClick={() => setDiscountMode('amount')}
                 >
-                  Rp
+                  {moneySymbol}
                 </button>
                 <button
                   type="button"
@@ -278,6 +282,7 @@ export function PaymentScreen({
               <input
                 type="number"
                 inputMode="decimal"
+                step="any"
                 min={0}
                 max={discountMode === 'percent' ? 100 : subtotal}
                 value={isFree ? '' : discountInput}
@@ -326,7 +331,8 @@ export function PaymentScreen({
                 </span>
                 <input
                   type="number"
-                  inputMode="numeric"
+                  inputMode={moneyInputMode()}
+                  step="any"
                   min={0}
                   value={splits[m.name] ?? ''}
                   onChange={(e) => setSplits((prev) => ({ ...prev, [m.name]: e.target.value }))}
