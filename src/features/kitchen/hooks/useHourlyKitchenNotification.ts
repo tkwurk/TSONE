@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { businessTimeZone, localDateTime } from '@/lib/dates'
 
 const NOTIFICATION_KEY = 'kitchen-report-notification-hour'
 
@@ -18,13 +19,14 @@ export function useHourlyKitchenNotification(onSendReport: () => void) {
 
     const checkAndNotify = () => {
       const now = new Date()
-      const hour = now.getHours()
-      const minute = now.getMinutes()
+      // Outlet time, not the device's.
+      const [day, clock] = localDateTime(now).split('T')
+      const [hour, minute] = clock.split(':').map(Number)
 
       // Only notify between 7am and 10pm (22:00), and only at :00 minutes
       if (hour >= 7 && hour < 22 && minute === 0) {
         const lastNotifiedHour = localStorage.getItem(NOTIFICATION_KEY)
-        const currentHourKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${hour}`
+        const currentHourKey = `${day}-${hour}`
 
         // Only show notification once per hour
         if (lastNotifiedHour !== currentHourKey) {
@@ -32,7 +34,7 @@ export function useHourlyKitchenNotification(onSendReport: () => void) {
 
           // Show browser notification
           if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-            const timeStr = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+            const timeStr = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: businessTimeZone() })
             const notification = new Notification('🍳 Kitchen Report', {
               body: `Time to send kitchen report to WhatsApp - ${timeStr}`,
               icon: '🍳',

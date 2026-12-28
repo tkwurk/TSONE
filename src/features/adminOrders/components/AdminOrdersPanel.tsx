@@ -77,12 +77,7 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
 
   const isOrderDeletable = useCallback((o: AdminOrder) => {
     const orderDate = new Date(o.timestamp)
-    const now = new Date()
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    const yesterday = new Date(today)
-    yesterday.setDate(yesterday.getDate() - 1)
-    const orderDay = new Date(orderDate.getFullYear(), orderDate.getMonth(), orderDate.getDate())
-    return orderDay >= yesterday
+    return !Number.isNaN(orderDate.getTime()) && localDate(orderDate) >= addDays(localDate(), -1)
   }, [])
 
   const saveAll = async () => {

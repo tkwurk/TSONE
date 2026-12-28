@@ -1,12 +1,23 @@
 /**
  * Business-timezone date helpers.
  *
- * The outlet (and the Apps Script project) run in BUSINESS_TZ. A device in a
+ * The outlet (and its Apps Script project) run in the outlet's own time zone, set
+ * when the outlet was created and loaded after sign-in. A device in a
  * different zone must still see and submit the outlet's "today" and wall-clock
  * time, otherwise reports split across days and submitted times drift.
  * Never use Date#toISOString().slice(0,10) or device-local getters for business dates.
  */
-export const BUSINESS_TZ: string = (import.meta.env.VITE_BUSINESS_TZ as string | undefined) || 'Asia/Jakarta'
+export const DEFAULT_TZ: string = (import.meta.env.VITE_BUSINESS_TZ as string | undefined) || 'Asia/Jakarta'
+
+let businessTz = DEFAULT_TZ
+export const businessTimeZone = (): string => businessTz
+
+/** Switch every helper below to the signed-in outlet's zone. */
+export function setBusinessTimeZone(zone: string): void {
+  if (zone === businessTz) return
+  fmt = buildFormats(zone) // Throws on an unknown zone, before anything changes.
+  businessTz = zone
+}
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -17,18 +28,32 @@ interface Parts {
   hh: number
   mm: number
 }
-const partsFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: BUSINESS_TZ,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
+const buildFormats = (timeZone: string) => ({
+  parts: new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }),
+  dateTime: new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }),
+  date: new Intl.DateTimeFormat(undefined, { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }),
+  time: new Intl.DateTimeFormat(undefined, { timeZone, hour: '2-digit', minute: '2-digit' }),
 })
+let fmt = buildFormats(businessTz)
+
 function tzParts(d: Date): Parts {
   const p: Record<string, number> = {}
-  for (const x of partsFmt.formatToParts(d)) if (x.type !== 'literal') p[x.type] = Number(x.value)
+  for (const x of fmt.parts.formatToParts(d)) if (x.type !== 'literal') p[x.type] = Number(x.value)
   return { y: p.year, m: p.month, d: p.day, hh: p.hour === 24 ? 0 : p.hour, mm: p.minute }
 }
 
@@ -51,17 +76,6 @@ export function addDays(date: string, days: number): string {
   return `${u.getUTCFullYear()}-${pad(u.getUTCMonth() + 1)}-${pad(u.getUTCDate())}`
 }
 
-const dtFmt = new Intl.DateTimeFormat(undefined, {
-  timeZone: BUSINESS_TZ,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-const dFmt = new Intl.DateTimeFormat(undefined, { timeZone: BUSINESS_TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
-const tFmt = new Intl.DateTimeFormat(undefined, { timeZone: BUSINESS_TZ, hour: '2-digit', minute: '2-digit' })
-
 const asDate = (v: unknown): Date | null => {
   if (v == null || v === '') return null
   const d = v instanceof Date ? v : new Date(String(v))
@@ -70,13 +84,13 @@ const asDate = (v: unknown): Date | null => {
 /** Display helpers — always render instants in the business timezone. */
 export const fmtDateTime = (v: unknown): string => {
   const d = asDate(v)
-  return d ? dtFmt.format(d) : v == null ? '' : String(v)
+  return d ? fmt.dateTime.format(d) : v == null ? '' : String(v)
 }
 export const fmtDateOnly = (v: unknown): string => {
   const d = asDate(v)
-  return d ? dFmt.format(d) : v == null ? '' : String(v)
+  return d ? fmt.date.format(d) : v == null ? '' : String(v)
 }
 export const fmtTimeOnly = (v: unknown): string => {
   const d = asDate(v)
-  return d ? tFmt.format(d) : v == null ? '' : String(v)
+  return d ? fmt.time.format(d) : v == null ? '' : String(v)
 }

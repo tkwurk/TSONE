@@ -28,6 +28,21 @@ type Accounts = Record<AccountType, string[]>
 // "Discount" is the expense account checkout records discounts against.
 const DEFAULT_ACCOUNTS: Accounts = { Deposit: [''], Expense: ['Discount'], Investment: [] }
 
+/** Zones nearest to where we trade first, then every zone the browser knows. */
+const COMMON_ZONES = [
+  'Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura', 'Asia/Karachi', 'Asia/Singapore',
+  'Asia/Kuala_Lumpur', 'Asia/Bangkok', 'Asia/Manila', 'Asia/Dubai', 'Asia/Riyadh',
+]
+const ALL_ZONES = Intl.supportedValuesOf('timeZone').filter((z) => z.includes('/') && !COMMON_ZONES.includes(z))
+
+/** "Asia/Karachi (GMT+5)" */
+function zoneLabel(zone: string): string {
+  const offset = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+    .formatToParts(new Date())
+    .find((p) => p.type === 'timeZoneName')?.value
+  return `${zone.replaceAll('_', ' ')} (${offset})`
+}
+
 const newRequestId = () => `outlet-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 
 /** Admin ▸ New outlet: asks everything needed and creates the outlet's spreadsheet. */
@@ -36,8 +51,9 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
   const [step, setStep] = useState<Step>('outlet')
   const [outlet, setOutlet] = useState('')
   const [title, setTitle] = useState('')
-  // No default: it cannot be changed later, so the admin has to choose it.
+  // No defaults: these cannot be changed later, so the admin has to choose them.
   const [currency, setCurrency] = useState('')
+  const [timeZone, setTimeZone] = useState('')
   const [admin, setAdmin] = useState({ personId: '', displayName: '', pin: '', pin2: '', email: '' })
   const [methods, setMethods] = useState<OutletSetupMethod[]>(DEFAULT_METHODS)
   const [accounts, setAccounts] = useState<Accounts>(DEFAULT_ACCOUNTS)
@@ -57,6 +73,7 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
     outlet: code,
     title: sheetName,
     currency,
+    timeZone,
     admin: { personId: admin.personId.trim(), displayName: admin.displayName.trim(), pin: admin.pin, email: admin.email.trim() },
     paymentMethods: methods.map((m) => ({ ...m, name: m.name.trim() })).filter((m) => m.name),
     accounts: ACCOUNT_TYPES.flatMap((type) => accounts[type].map((name) => ({ name: name.trim(), type })).filter((a) => a.name)),
@@ -65,7 +82,7 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
 
   // Only checks that the form is filled in; the server validates the answers.
   const ready: Record<Step, boolean> = {
-    outlet: code.length >= 2 && !!currency,
+    outlet: code.length >= 2 && !!currency && !!timeZone,
     admin: admin.personId.trim().length >= 2 && admin.pin.length >= 4 && admin.pin === admin.pin2,
     payments: methods.some((m) => m.name.trim() && m.modules.includes('selling')),
     accounts: accounts.Deposit.some((a) => a.trim()),
@@ -102,6 +119,7 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
     setOutlet('')
     setTitle('')
     setCurrency('')
+    setTimeZone('')
     setAdmin({ personId: '', displayName: '', pin: '', pin2: '', email: '' })
     setMethods(DEFAULT_METHODS)
     setAccounts(DEFAULT_ACCOUNTS)
@@ -117,12 +135,12 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
             📄 {sheetName}
           </a>
         </p>
-        {result.currency === currency ? (
+        {result.currency === currency && result.timeZone === timeZone ? (
           <p>
-            {t('setup.currency')}: <b>{result.currency}</b>
+            {t('setup.currency')}: <b>{result.currency}</b> · {t('setup.timeZone')}: <b>{result.timeZone}</b>
           </p>
         ) : (
-          <Notice tone="error">{t('setup.currencyNotSaved')}</Notice>
+          <Notice tone="error">{t('setup.settingsNotSaved')}</Notice>
         )}
         <p className="muted">
           {t('setup.tabsCreated')}: {result.tabs.join(', ')}
@@ -130,7 +148,7 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
         <h4>{t('setup.nextSteps')}</h4>
         <ol>
           <li>{t('setup.next1')}</li>
-          <li>{t('setup.next2').replace('{outlet}', result.outlet)}</li>
+          <li>{t('setup.next2').replace('{outlet}', result.outlet).replace('{zone}', timeZone)}</li>
           <li>{t('setup.next3')}</li>
           <li>{t('setup.next4').replace('{outlet}', result.outlet)}</li>
           <li>{t('setup.next5').replace('{user}', result.adminUsername).replace('{outlet}', result.outlet)}</li>
@@ -169,8 +187,22 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
                 ))}
               </Select>
             </Field>
+            <Field label={t('setup.timeZone')}>
+              <Select value={timeZone} onChange={(e) => edit(setTimeZone)(e.target.value)}>
+                <option value="">{t('setup.currencyChoose')}</option>
+                {[COMMON_ZONES, ALL_ZONES].map((zones, i) => (
+                  <optgroup key={i} label={i ? t('common.all') : '★'}>
+                    {zones.map((z) => (
+                      <option key={z} value={z}>
+                        {zoneLabel(z)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </Select>
+            </Field>
           </FormRow>
-          <Notice tone="warn">{t('setup.currencyFixed')}</Notice>
+          <Notice tone="warn">{t('setup.settingsFixed')}</Notice>
         </>
       )}
 
@@ -290,7 +322,7 @@ export function OutletSetupWizard({ auth }: { auth: AuthContext }) {
               {t('setup.outletCode')}: <b>{code}</b> · {t('setup.sheetName')}: <b>{sheetName}</b>
             </li>
             <li>
-              {t('setup.currency')}: <b>{currency}</b> ({t('setup.currencyFixed')})
+              {t('setup.currency')}: <b>{currency}</b> · {t('setup.timeZone')}: <b>{timeZone && zoneLabel(timeZone)}</b> ({t('setup.settingsFixed')})
             </li>
             <li>
               {t('setup.username')}: <b>{admin.personId}</b> ({t('setup.roleAdmin')})

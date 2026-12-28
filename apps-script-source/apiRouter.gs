@@ -31,7 +31,7 @@ function doPost(e) {
       return _apiJson_(apiFail('Missing "eventType" in request body.', 'BAD_REQUEST'));
     }
     if (eventType === 'health') {
-      return _apiJson_(apiOk({ status: 'ok', time: new Date().toISOString() }, 'HEALTH_OK'));
+      return _apiJson_(apiOk(Object.assign({ status: 'ok', time: new Date().toISOString() }, outletClockStatus_()), 'HEALTH_OK'));
     }
     if (eventType === 'auth.login') {
       return _apiJson_(_authEnvelope_(

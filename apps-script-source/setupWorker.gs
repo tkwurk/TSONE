@@ -63,29 +63,36 @@ var SetupWorker = {
     var input = this._validate_(payload);
     if (input.error) return apiFail(input.error, 'SETUP_INVALID');
 
-    var store = Repo.createStore(input.title, this._tables_(input));
+    var store = Repo.createStore(input.title, this._tables_(input), { timeZone: input.timeZone });
     var result = apiOk({
       outlet: input.outlet,
       spreadsheetId: store.id,
       spreadsheetUrl: store.url,
       tabs: store.tables,
       adminUsername: input.admin.personId,
-      currency: input.currency
+      currency: input.currency,
+      timeZone: input.timeZone
     }, 'OUTLET_SETUP_OK');
     putIdempotentResult_(idemKey, result, 21600);
     try {
-      writeAuditLog_(session.username, 'CREATE_OUTLET_SPREADSHEET', input.outlet, JSON.stringify({ spreadsheetId: store.id, title: input.title, currency: input.currency }));
+      writeAuditLog_(session.username, 'CREATE_OUTLET_SPREADSHEET', input.outlet, JSON.stringify({ spreadsheetId: store.id, title: input.title, currency: input.currency, timeZone: input.timeZone }));
     } catch (e) { /* audit is best effort */ }
     return result;
   },
 
   // Copilot: Read-only settings of this outlet for the client: its main currency
-  // and that currency's decimals. The main currency is set when the outlet is
-  // created and never changes, so there is no event that writes it.
+  // (with decimals) and the time zone the server works in. Both are set when the
+  // outlet is created and never change, so there is no event that writes them.
+  // `final` = both are defined and in use, so the client may remember them.
   getOutletSettings: function (payload, ctx) {
     requireAuth_(payload);
     var currency = outletCurrency_();
-    return apiOk({ currency: { code: currency.code, decimals: currency.decimals, defined: currency.defined } }, 'OUTLET_SETTINGS_OK');
+    var clock = Session.getScriptTimeZone();
+    return apiOk({
+      currency: { code: currency.code, decimals: currency.decimals },
+      timeZone: clock,
+      final: currency.defined && definedTimeZone_() === clock
+    }, 'OUTLET_SETTINGS_OK');
   },
 
   // Copilot: Public outlet list for the login screen and the deploy script: every
@@ -163,6 +170,9 @@ var SetupWorker = {
     var currency = normalizeCurrencyCode_(p.currency);
     if (!currency) return { error: 'Choose the main currency. It cannot be changed later.' };
 
+    var timeZone = normalizeTimeZone_(p.timeZone);
+    if (!timeZone) return { error: 'Choose the time zone. It cannot be changed later.' };
+
     var a = p.admin || {};
     var admin = { personId: str(a.personId), displayName: str(a.displayName), pin: str(a.pin), email: str(a.email) };
     if (!/^[A-Za-z0-9._-]{2,40}$/.test(admin.personId)) return { error: 'Admin username must be 2–40 letters, numbers, ".", "-" or "_".' };
@@ -212,7 +222,7 @@ var SetupWorker = {
     }
     if (!accounts.some(function (x) { return x.type === 'Deposit'; })) return { error: 'Add at least one deposit account.' };
 
-    return { outlet: outlet, title: title, currency: currency, admin: admin, methods: methods, accounts: accounts, attendance: !!p.attendance };
+    return { outlet: outlet, title: title, currency: currency, timeZone: timeZone, admin: admin, methods: methods, accounts: accounts, attendance: !!p.attendance };
   },
 
   /** Header row of this outlet's tab, or the template when the tab is missing/empty. */
@@ -263,7 +273,10 @@ var SetupWorker = {
       { collection: 'ACCOUNTS', headers: accHeaders, rows: accRows },
       { collection: 'PAYMENT_METHOD', headers: pmHeaders, rows: pmRows },
       { collection: 'PURCHASES', headers: this._headers_('PURCHASES', T.PURCHASES), rows: [] },
-      { collection: 'OUTLET_SETTINGS', headers: OUTLET_SETTINGS_HEADERS.slice(), rows: [toObj(OUTLET_SETTINGS_HEADERS, [MAIN_CURRENCY_KEY, input.currency])] }
+      { collection: 'OUTLET_SETTINGS', headers: OUTLET_SETTINGS_HEADERS.slice(), rows: [
+        toObj(OUTLET_SETTINGS_HEADERS, [MAIN_CURRENCY_KEY, input.currency]),
+        toObj(OUTLET_SETTINGS_HEADERS, [TIME_ZONE_KEY, input.timeZone])
+      ] }
     ];
     if (input.attendance) {
       tables.push({ collection: 'ATTENDANCE', headers: SHEET_HEADER_ROWS.ATTENDANCE.slice(), rows: [] });

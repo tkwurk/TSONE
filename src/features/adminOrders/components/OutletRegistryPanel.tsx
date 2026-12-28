@@ -49,6 +49,10 @@ export function OutletRegistryPanel({ auth }: { auth: AuthContext }) {
     const live = await checkOutletDeployment(deploymentId)
     setBusy(false)
     if (!live) return setMsg({ tone: 'error', text: t('reg.notLive') })
+    // Its dates would be saved in the wrong zone: the deploy was run without the right timezone=.
+    if (live.timeZone && (live.scriptTimeZone !== live.timeZone || live.sheetTimeZone !== live.timeZone)) {
+      return setMsg({ tone: 'error', text: t('reg.wrongZone').replaceAll('{zone}', live.timeZone) })
+    }
     const code = name.trim().toUpperCase()
     if (await save({ name: code, scriptId: scriptId.trim(), deploymentId }, t('reg.saved').replace('{outlet}', code))) {
       setName('')

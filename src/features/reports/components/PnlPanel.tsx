@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { localDate } from '@/lib/dates'
 import { fetchPnl, type PnlBundle } from '../reportsApi'
 
 type View = 'monthly' | 'daily' | 'category'
@@ -9,7 +10,7 @@ type View = 'monthly' | 'daily' | 'category'
 /** Profit & Loss — mirrors ui_PNL.html (monthly / daily / by-category views of getPnLBundle). */
 export function PnlPanel({ auth }: { auth: AuthContext }) {
   const { t, fmtMoney, fmtNum } = useI18n()
-  const thisYear = new Date().getFullYear()
+  const thisYear = Number(localDate().slice(0, 4))
   const [year, setYear] = useState(thisYear)
   const [view, setView] = useState<View>('monthly')
   const [bundle, setBundle] = useState<PnlBundle | null>(null)

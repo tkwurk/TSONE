@@ -140,8 +140,9 @@ var SpreadsheetAppAdapter = {
    * @param {Array<{name: string, headers: string[], rows: Array<Array>}>} tables
    * @return {{ id: string, url: string, tables: string[] }}
    */
-  createStore: function (title, tables) {
+  createStore: function (title, tables, options) {
     var ss = SpreadsheetApp.create(title);
+    if (options && options.timeZone) ss.setSpreadsheetTimeZone(options.timeZone);
     var defaultSheet = ss.getSheets()[0];
     tables.forEach(function (t, i) {
       var sheet = i === 0 ? defaultSheet.setName(t.name) : ss.insertSheet(t.name);

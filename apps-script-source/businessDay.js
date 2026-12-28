@@ -1,6 +1,6 @@
 /**
  * Business day cutoff (Snowbee C4).
- * Default: 08:00 Asia/Jakarta — transactions before cutoff belong to previous business day.
+ * Default: 08:00 in the outlet's time zone — transactions before cutoff belong to previous business day.
  */
 var BUSINESS_DAY_CUTOFF_HOUR = 8;
 

@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n'
 import { lineTotal } from '@/lib/currency'
+import { businessTimeZone } from '@/lib/dates'
 import { Button } from '@/components/ui'
 import type { Receipt } from '../hooks/useLastReceipt'
 import { buildReceiptBytes, isAndroid, sendToRawBT } from '../escpos'
@@ -54,7 +55,8 @@ export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: 
           {t('receipt.order')}: {receipt.orderNumber}
         </div>
         <div className="receipt__center">
-          {when.toLocaleDateString(locale)} {when.toLocaleTimeString(locale)}
+          {when.toLocaleDateString(locale, { timeZone: businessTimeZone() })}{' '}
+          {when.toLocaleTimeString(locale, { timeZone: businessTimeZone() })}
         </div>
         <div className="receipt__rule" />
         {receipt.items.map((i) => (

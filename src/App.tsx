@@ -25,7 +25,7 @@ import {
 } from '@/features/notifications'
 import { Button, Notice, Sidebar } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { useOutletCurrency } from '@/hooks/useOutletCurrency'
+import { useOutletSettings } from '@/hooks/useOutletSettings'
 import './App.css'
 
 function LanguageToggle() {
@@ -53,7 +53,7 @@ function LanguageToggle() {
 function App() {
   const { session, loading, error, expired, login, logout } = useAuth()
   const { t } = useI18n()
-  const currency = useOutletCurrency(session)
+  const settings = useOutletSettings(session)
   const [active, setActive] = useState('orders')
   const [navOpen, setNavOpen] = useState(false)
   // Kitchen request to show (from a notification, the bell or a deep link).
@@ -204,12 +204,12 @@ function App() {
             setNavOpen(false)
           }}
         />
-        <section className="content">{currency.ready ? (
+        <section className="content">{settings.ready ? (
             renderScreen()
-          ) : currency.failed ? (
+          ) : settings.failed ? (
             <>
-              <Notice tone="error">{t('app.currencyFailed')}</Notice>
-              <Button onClick={currency.retry}>{t('notify.retry')}</Button>
+              <Notice tone="error">{t('app.settingsFailed')}</Notice>
+              <Button onClick={settings.retry}>{t('notify.retry')}</Button>
             </>
           ) : (
             <p className="muted">{t('common.loading')}</p>

@@ -1,4 +1,5 @@
 import { getCurrency, lineTotal } from '@/lib/currency'
+import { businessTimeZone } from '@/lib/dates'
 import type { Receipt } from './hooks/useLastReceipt'
 
 /**
@@ -53,7 +54,7 @@ export function buildReceiptBytes(r: Receipt, labels: Record<string, string>): n
   bold(false)
   if (r.outlet) text(r.outlet)
   text(`${labels.order}: ${r.orderNumber}`)
-  text(new Date(r.at).toLocaleString('en-GB', { timeZone: 'Asia/Jakarta' }))
+  text(new Date(r.at).toLocaleString('en-GB', { timeZone: businessTimeZone() }))
   align(0)
   rule()
   for (const i of r.items) {

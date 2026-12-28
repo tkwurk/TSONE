@@ -1,4 +1,5 @@
 import { api, callSecure } from '@/services/api'
+import { businessTimeZone } from '@/lib/dates'
 import type { AuthContext } from '@/services/api'
 
 export interface CookingProduct {
@@ -168,7 +169,7 @@ export function formatKitchenReportForWhatsApp(
       hour: '2-digit',
       minute: '2-digit',
       hour12: lang === 'en',
-      timeZone: 'Asia/Jakarta',
+      timeZone: businessTimeZone(),
     })
   const needsRecook = items.filter((i) => i.needsRecook)
 

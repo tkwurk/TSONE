@@ -120,9 +120,10 @@ var Repo = {
    * current store is not touched.
    * @param {string} title Store name.
    * @param {Array<{collection: string, headers: string[], rows: Object[]}>} tables
+   * @param {{timeZone?: string}=} options Time zone of the new store.
    * @return {{ id: string, url: string, tables: string[] }}
    */
-  createStore: function (title, tables) {
+  createStore: function (title, tables, options) {
     var adapter = this._adapter();
     if (typeof adapter.createStore !== 'function') {
       throw new Error('Repo: active adapter cannot create a new store.');
@@ -136,7 +137,7 @@ var Repo = {
           return t.headers.map(function (h) { return obj[h] == null ? '' : obj[h]; });
         })
       };
-    }));
+    }), options || {});
   },
 
   /** Ensure a collection exists with the supplied header row. */

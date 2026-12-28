@@ -221,6 +221,8 @@ export interface OutletSetupAnswers {
   title: string
   /** Main currency; fixed once the outlet is created. */
   currency: string
+  /** IANA zone, e.g. "Asia/Karachi"; fixed too. */
+  timeZone: string
   admin: { personId: string; displayName: string; pin: string; email: string }
   paymentMethods: OutletSetupMethod[]
   accounts: { name: string; type: AccountType }[]
@@ -233,6 +235,7 @@ export interface OutletSetupResult {
   tabs: string[]
   adminUsername: string
   currency?: string
+  timeZone?: string
 }
 /** Reuse the same `requestId` when retrying, so the spreadsheet is created once. */
 export const createOutletSpreadsheet = (answers: OutletSetupAnswers, requestId: string, auth: AuthContext) =>
@@ -257,10 +260,16 @@ export async function fetchRegisteredOutlets(): Promise<RegisteredOutlet[]> {
   const step = r.success ? r.data?.steps?.outletRegistry : undefined
   return step?.success && Array.isArray(step.data?.outlets) ? step.data.outlets : []
 }
-/** True when the deployment answers the health check (the code is pushed and the Web App is live). */
-export async function checkOutletDeployment(deploymentId: string): Promise<boolean> {
-  const r = await callApi('health', {}, undefined, { url: `https://script.google.com/macros/s/${deploymentId.trim()}/exec` })
-  return r.success === true
+export interface DeploymentHealth {
+  /** Zone defined in the outlet's OutletSettings ('' = none). */
+  timeZone?: string
+  scriptTimeZone?: string
+  sheetTimeZone?: string
+}
+/** The deployment's health answer, or null when it does not respond (code not pushed / Web App not live). */
+export async function checkOutletDeployment(deploymentId: string): Promise<DeploymentHealth | null> {
+  const r = await callApi<DeploymentHealth>('health', {}, undefined, { url: `https://script.google.com/macros/s/${deploymentId.trim()}/exec` })
+  return r.success === true ? (r.data ?? {}) : null
 }
 /** Must be sent while signed in to the registry outlet: the registry lives in its sheet. */
 export const registerOutlet = (p: { name: string; scriptId: string; deploymentId: string; active?: boolean }, auth: AuthContext) =>

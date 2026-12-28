@@ -67,7 +67,7 @@ Data (Google Sheets today)            → swappable for Firestore / Postgres lat
 | Inventory Worker | Stock ledger + restock; the supplier list (`Suppliers`: contact details, active flag) that feeds the product form; moving a purchase line to another Expense/Investment account | Sales pricing, reporting |
 | Reporting Worker | Report/summary generation; derived report tables kept incrementally (`DailyCashWarehouse`, `WarehouseState` — see `cashWarehouse.js`) | Writing transactional data |
 | Shift Worker | Shift handover reports (`ShiftReports`): expected vs counted cash, kitchen confirmation | Stock, sales, pricing |
-| Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`); the outlet's fixed main currency (`OutletSettings`, read-only after creation) | Touching the current outlet's data, binding scripts or deploying |
+| Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`); the outlet's fixed main currency and time zone (`OutletSettings`, read-only after creation) | Touching the current outlet's data, binding scripts or deploying |
 | Notification Worker | Push subscriptions (`PushSubscriptions`) and push delivery via FCM | Deciding business events; must never throw into the caller |
 | Reflection Agent | Validation, compliance, reconciliation | Mutating business data |
 | Error Handler | Logging, retry, alerting | Business decisions |
@@ -141,7 +141,7 @@ them up in the People/roles sheet, and enforces `requirePermission_` before acti
   to the registry outlet. The client merges built-in `VITE_OUTLETS` with the
   registry (cached in localStorage); `npm run deploy` merges
   `outlets.local.json` with it. A new outlet's first code push is
-  `npm run deploy <NAME> script=<scriptId>`, then register it in Admin ▸ New outlet.
+  `npm run deploy <NAME> script=<scriptId> timezone=<zone>`, then register it in Admin ▸ New outlet.
 
 ## Main currency
 - Each outlet has **one main currency**, chosen in the new-outlet wizard and stored
@@ -155,8 +155,18 @@ them up in the People/roles sheet, and enforces `requirePermission_` before acti
   steps or whole-number amounts. The currency loads before any amount is shown.
 
 ## Dates & timezone (client rule)
-The business runs in the Apps Script project timezone (`appsscript.json`
-`timeZone`, Asia/Jakarta). Devices may be elsewhere. On the client, ALWAYS use
+Each outlet has **one time zone**, chosen in the new-outlet wizard and stored in
+`OutletSettings` (`TIME_ZONE`). It **MUST NOT** be changed after the outlet is
+created: it decides which business day every row belongs to. Outlets without it use
+Asia/Jakarta.
+- Server date code uses the script's and the spreadsheet's zone, so both must be the
+  outlet's: the wizard creates the spreadsheet in it, and `npm run deploy` writes it
+  into the manifest of that outlet's own copy of the code (`.clasp-outlets/<name>/`).
+  `apps-script-source/appsscript.json` holds only the default. Never push that folder
+  with plain `clasp push`: it would reset the outlet to Jakarta time.
+- `health` reports the defined, script and spreadsheet zones (`outletClock.gs`).
+
+Devices may be elsewhere. On the client, ALWAYS use
 `src/lib/dates.ts` (`localDate`, `localDateTime`, `addDays`, `fmtDateTime`,
 `fmtDateOnly`, `fmtTimeOnly`) for date-picker defaults, business dates sent to
 the server, and displayed timestamps. Never use `toISOString().slice(0,10)`

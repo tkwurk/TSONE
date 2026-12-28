@@ -13,9 +13,10 @@
  *   npm run deploy TS1 --push-only   push code, skip the Web App redeploy
  *   npm run outlets:secret       print the VITE_OUTLETS value for GitHub
  *
- *   npm run deploy AA1 script=<scriptId>   first deploy of a NEW outlet's script
+ *   npm run deploy AA1 script=<scriptId> timezone=Asia/Karachi
+ *                                          first deploy of a NEW outlet's script
  *                                          (prints the deployment ID to register)
- *   npm run deploy AA1 script=<scriptId> deployment=<id>
+ *   npm run deploy AA1 script=<scriptId> timezone=<zone> deployment=<id>
  *                                          same, but update a deployment you already
  *                                          made in the editor (keeps its /exec URL)
  *
@@ -24,13 +25,18 @@
  * deploymentId yet, a new deployment is created and its ID is saved back to
  * outlets.local.json.
  *
+ * Time zone: each outlet's script runs in the outlet's own zone. It is written into
+ * the manifest of that outlet's copy of the code (.clasp-outlets/<name>/), never into
+ * apps-script-source/. An existing outlet keeps its zone: it is read from the outlet
+ * before every push, and the outlet is skipped if that fails.
+ *
  * Outlets registered in the app (Admin ▸ New outlet ▸ Register) are read from
  * the registry outlet (the first outlet in outlets.local.json, or REGISTRY_OUTLET)
  * and deployed too — no need to add them to outlets.local.json.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -66,19 +72,65 @@ function execUrl(deploymentId) {
   return `https://script.google.com/macros/s/${deploymentId}/exec`
 }
 
-function clasp(projectFile, args) {
+function clasp(project, args) {
   // shell:true so Windows finds clasp.cmd; args are fixed strings + IDs from our own config.
-  return execFileSync('clasp', ['-P', projectFile, ...args], {
+  return execFileSync('clasp', ['-P', project.file, ...args], {
     // Run inside the source folder so pushed file names are relative to it
     // (from the repo root clasp would prefix them with "apps-script-source\").
-    cwd: SOURCE_DIR,
+    cwd: project.source,
     encoding: 'utf8',
     shell: process.platform === 'win32',
     stdio: ['inherit', 'pipe', 'pipe'],
   })
 }
 
-function writeProjectFile(name, scriptId) {
+const isTimeZone = (zone) => {
+  try {
+    return /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(zone) && !!new Intl.DateTimeFormat('en-US', { timeZone: zone })
+  } catch {
+    return false
+  }
+}
+
+const DEFAULT_TIME_ZONE = JSON.parse(readFileSync(join(SOURCE_DIR, 'appsscript.json'), 'utf8')).timeZone
+
+/** The outlet's health answer: { timeZone, scriptTimeZone, … }; servers from before time zones send neither. */
+async function fetchHealth(outlet) {
+  const res = await fetch(execUrl(outlet.deploymentId), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ eventType: 'health', payload: {} }),
+    redirect: 'follow',
+    signal: AbortSignal.timeout(30000),
+  })
+  const r = await res.json()
+  if (!r?.success) throw new Error(r?.error || 'health check failed')
+  return r.data
+}
+
+/** Which zone to deploy an outlet with. Throws rather than guess. */
+export function pickTimeZone(health, asked) {
+  if (health?.timeZoneError) throw new Error(`Could not read the outlet's time zone: ${health.timeZoneError}`)
+  if (health?.timeZone) {
+    if (asked && asked !== health.timeZone) throw new Error(`This outlet's time zone is ${health.timeZone} and cannot be changed to ${asked}.`)
+    return health.timeZone
+  }
+  return asked || health?.scriptTimeZone || DEFAULT_TIME_ZONE
+}
+
+/** A copy of the code for one outlet, with its own time zone in the manifest. */
+function prepareSource(name, timeZone) {
+  // This folder is cleared: never let a name point outside .clasp-outlets.
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`Invalid outlet name "${name}".`)
+  const dir = join(PROJECT_DIR, name)
+  rmSync(dir, { recursive: true, force: true })
+  cpSync(SOURCE_DIR, dir, { recursive: true, filter: (p) => basename(p) !== '.clasp.json' })
+  const manifest = join(dir, 'appsscript.json')
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), timeZone }, null, 2) + '\n')
+  return dir
+}
+
+function writeProjectFile(name, scriptId, source) {
   mkdirSync(PROJECT_DIR, { recursive: true })
   // clasp requires the project settings filename to start with a dot.
   const file = join(PROJECT_DIR, `.${name}.json`)
@@ -87,7 +139,7 @@ function writeProjectFile(name, scriptId) {
     JSON.stringify(
       {
         scriptId,
-        rootDir: SOURCE_DIR,
+        rootDir: source,
         scriptExtensions: ['.js', '.gs'],
         htmlExtensions: ['.html'],
         jsonExtensions: ['.json'],
@@ -98,12 +150,18 @@ function writeProjectFile(name, scriptId) {
       2,
     ),
   )
-  return file
+  return { file, source }
 }
 
-function deployOutlet(name, outlet, { pushOnly }) {
-  const project = writeProjectFile(name, outlet.scriptId)
-  console.log(`\n==> ${name}: pushing code…`)
+async function deployOutlet(name, outlet, { pushOnly, timeZone: asked }) {
+  // A one-off first deploy may have no live Web App yet: main() made sure timezone= was given.
+  const health = outlet.deploymentId ? await fetchHealth(outlet).catch((err) => {
+    if (outlet.oneOff) return null
+    throw new Error(`Could not ask ${name} for its time zone (${err.message}). Nothing was deployed; try again.`)
+  }) : null
+  const timeZone = pickTimeZone(health, asked)
+  const project = writeProjectFile(name, outlet.scriptId, prepareSource(name, timeZone))
+  console.log(`\n==> ${name}: pushing code (${timeZone})…`)
   process.stdout.write(clasp(project, ['push', '--force']))
 
   if (pushOnly) return
@@ -172,12 +230,16 @@ async function main() {
   const scriptArg = args.find((a) => /^(--)?script=/.test(a))?.split('=')[1] || process.env.npm_config_script
   const deploymentArg = args.find((a) => /^(--)?deployment=/.test(a))?.split("=")[1] || process.env.npm_config_deployment
 
+  const timeZone = args.find((a) => /^(--)?timezone=/.test(a))?.split('=')[1] || process.env.npm_config_timezone
+  if (timeZone && !isTimeZone(timeZone)) fail(`Unknown time zone "${timeZone}". Use a name like Asia/Jakarta or Asia/Karachi.`)
+
   const pushOnly = args.includes('--push-only')
   // Keep only the last path segment: "/all" → "all". Git Bash on Windows rewrites
   // a leading-slash argument into a path (e.g. "C:/Program Files/Git/all").
   const targets = args.filter((a) => !a.startsWith('--') && !a.includes('=')).map((a) => a.split(/[\\/]/).pop())
   if (scriptArg) {
     if (targets.length !== 1) fail('Give exactly one outlet name with script=<id>, e.g. npm run deploy AA1 script=1AbC…')
+    if (!timeZone) fail('Add the new outlet\'s time zone (as chosen in the wizard), e.g. timezone=Asia/Karachi')
     if (outlets[targets[0]]) fail(`${targets[0]} is already known (scriptId ${outlets[targets[0]].scriptId}). Drop script= to update it.`)
     outlets[targets[0]] = { scriptId: scriptArg, deploymentId: deploymentArg || undefined, oneOff: true }
   }
@@ -189,10 +251,12 @@ async function main() {
   const unknown = names.filter((n) => !outlets[n])
   if (unknown.length) fail(`Unknown outlet(s): ${unknown.join(', ')}. Known: ${Object.keys(outlets).join(', ')}`)
 
+  if (timeZone && names.length !== 1) fail('timezone= works for one outlet at a time.')
+
   const failed = []
   for (const name of names) {
     try {
-      deployOutlet(name, outlets[name], { pushOnly })
+      await deployOutlet(name, outlets[name], { pushOnly, timeZone })
     } catch (err) {
       failed.push(name)
       console.error(`✖ ${name} failed:\n${err.stderr || err.message}`)
@@ -215,4 +279,6 @@ function ok0(names, failed) {
   return names.filter((n) => !failed.includes(n))
 }
 
-main().catch((err) => fail(err.message))
+// Not when imported (tests of pickTimeZone).
+const samePath = (a, b) => a.toLowerCase() === b.toLowerCase() // "c:" vs "C:" on Windows
+if (process.argv[1] && samePath(resolve(process.argv[1]), fileURLToPath(import.meta.url))) main().catch((err) => fail(err.message))
