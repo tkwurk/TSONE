@@ -16,6 +16,9 @@
  * The per-row rules mirror getDailyCashSummary (cashManagement.js) exactly, so
  * the report's numbers do not change. Reads/writes go through Repo; the sync's
  * read-modify-write runs under a short script lock.
+ *
+ * Currencies are kept apart: a day has one row per currency (Currency column, added
+ * only where extra currencies are used; blank = the main currency).
  */
 
 var CASH_WAREHOUSE_HEADERS = [
@@ -64,12 +67,14 @@ var CashWarehouse = {
       var report = {};
       var changed = false;
       var self = this;
+      // Totals saved before the Currency column existed have every currency added up: rebuild them once.
+      var splitCurrencies = extraCurrencies_().length > 0 && currencyColIndex_(Repo.readHeaders('CASH_WAREHOUSE')) < 0;
 
       Object.keys(this.SOURCES).forEach(function (source) {
         var st = state[source] ? state[source].row : null;
         var processed = st ? Number(st['Rows Processed']) || 0 : 0;
         var lastFull = st && st['Last Full Rebuild'] ? new Date(st['Last Full Rebuild']).getTime() : 0;
-        var due = !st || String(st['Needs Rebuild']).toUpperCase() === 'Y' || options.full ||
+        var due = !st || String(st['Needs Rebuild']).toUpperCase() === 'Y' || options.full || splitCurrencies ||
           !(now.getTime() - lastFull < CASH_WAREHOUSE_FULL_REBUILD_MS);
         var total = Repo.readRowsFromEnd(source, 0, 0).totalRows;
         var mode = 'unchanged';
@@ -121,7 +126,7 @@ var CashWarehouse = {
         }
       });
 
-      if (changed) this._writeWarehouse_(days, now);
+      if (changed) this._writeWarehouse_(days, now, splitCurrencies);
       return { ok: true, sources: report };
     } finally {
       lock.releaseLock();
@@ -145,20 +150,30 @@ var CashWarehouse = {
 
   /**
    * Per-day rows for one outlet in getDailyCashSummary's shape (newest first,
-   * running cash in hand), read from the warehouse only.
+   * running cash in hand), read from the warehouse only. One currency at a time:
+   * the main currency unless a code is given. Cash exchanges are few, so they are
+   * read from their own tab each time instead of being kept in the warehouse.
    */
-  dailyRows: function (userOutlet) {
+  dailyRows: function (userOutlet, currency) {
     var days = this._readWarehouse_();
     var merged = {};
     var self = this;
     Object.keys(days).forEach(function (k) {
       var d = days[k];
+      if (d.currency !== (currency || '')) return;
       if (userOutlet && d.outlet !== '*' && d.outlet !== userOutlet) return;
       var m = merged[d.date] || (merged[d.date] = self._emptyDay_(d.date, ''));
       self._allFields_().forEach(function (f) { m[f] += d[f]; });
       ['salesByMethod', 'depositsByMethod'].forEach(function (mp) {
         Object.keys(d[mp]).forEach(function (key) { m[mp][key] = (m[mp][key] || 0) + d[mp][key]; });
       });
+    });
+    var exchanged = {};
+    cashExchangeMoves_(userOutlet).forEach(function (m) {
+      if (m.currency !== (currency || '')) return;
+      var date = self._dayKey_(m.at);
+      if (!merged[date]) merged[date] = self._emptyDay_(date, '');
+      exchanged[date] = (exchanged[date] || 0) + m.amount;
     });
     var rows = Object.keys(merged).sort(function (a, b) { return b.localeCompare(a); }).map(function (date) {
       var d = merged[date];
@@ -175,15 +190,28 @@ var CashWarehouse = {
         depositsTransfer: d.depositsTransfer,
         salesByPaymentMethod: d.salesByMethod,
         depositsByPaymentMethod: d.depositsByMethod,
+        cashExchanged: exchanged[date] || 0,
         cashInHand: 0
       };
     });
     var running = 0;
     for (var i = rows.length - 1; i >= 0; i--) {
-      running += rows[i].totalSales - freeSalesTotal_(rows[i].salesByPaymentMethod) - rows[i].cashExpenses - rows[i].cashPurchases - rows[i].deposits;
+      running += rows[i].totalSales - freeSalesTotal_(rows[i].salesByPaymentMethod) - rows[i].cashExpenses - rows[i].cashPurchases - rows[i].deposits + rows[i].cashExchanged;
       rows[i].cashInHand = running;
     }
     return rows;
+  },
+
+  /** Codes of the outlet's other currencies that have totals, sorted. */
+  currencies: function (userOutlet) {
+    var days = this._readWarehouse_();
+    var seen = {};
+    Object.keys(days).forEach(function (k) {
+      var d = days[k];
+      if (d.currency && (!userOutlet || d.outlet === '*' || d.outlet === userOutlet)) seen[d.currency] = true;
+    });
+    cashExchangeMoves_(userOutlet).forEach(function (m) { if (m.currency) seen[m.currency] = true; });
+    return Object.keys(seen).sort();
   },
 
   // ── Per-row rules (same as getDailyCashSummary) ──────────────────────────
@@ -194,6 +222,7 @@ var CashWarehouse = {
     var outletCol = find(/outlet/i);
     var self = this;
     var invIdx = source === 'PURCHASES' && typeof purchaseInvestmentColIndex_ === 'function' ? purchaseInvestmentColIndex_(headers) : -1;
+    var currencyCol = headers[currencyColIndex_(headers)];
     var amountCol, payCol, accountCol, methodCol;
     var splitCol = source === 'ORDERS' ? headers[splitDetailColIndex_(headers)] : null;
     if (source === 'ORDERS' || source === 'PURCHASES') { amountCol = find(/total|amount/i); payCol = find(/payment/i); }
@@ -204,10 +233,11 @@ var CashWarehouse = {
       var dk = self._dayKey_(dateCol ? row[dateCol] : null);
       if (!dk) return;
       var outlet = outletCol ? String(row[outletCol] == null ? '' : row[outletCol]) : '*';
+      var cur = currencyCol ? rowCurrency_([row[currencyCol]], 0) : '';
       if (source === 'ORDERS') {
         var pay = payCol ? String(row[payCol] || '').trim() : 'cash';
         var amt = Number(row[amountCol]) || 0;
-        var d = self._day_(days, dk, outlet);
+        var d = self._day_(days, dk, outlet, cur);
         d.totalSales += amt;
         // A split line counts under each payment it was paid with.
         orderPaymentLegs_(pay, splitCol ? row[splitCol] : '', amt).forEach(function (leg) {
@@ -217,17 +247,17 @@ var CashWarehouse = {
       } else if (source === 'EXPENSES') {
         var ep = payCol ? String(row[payCol] || '').toLowerCase().trim() : 'cash';
         var ea = Number(row[amountCol]) || 0;
-        if (ep === 'cash') self._day_(days, dk, outlet).cashExpenses += ea;
-        if (['cash', 'partial', 'qris', 'dana', 'free'].indexOf(ep) !== -1) self._day_(days, dk, outlet).deductibleExpenses += ea;
+        if (ep === 'cash') self._day_(days, dk, outlet, cur).cashExpenses += ea;
+        if (['cash', 'partial', 'qris', 'dana', 'free'].indexOf(ep) !== -1) self._day_(days, dk, outlet, cur).deductibleExpenses += ea;
       } else if (source === 'PURCHASES') {
         if (invIdx >= 0 && typeof isInvestmentPurchaseRow_ === 'function' &&
             isInvestmentPurchaseRow_(headers.map(function (h) { return row[h]; }), invIdx)) return;
         var pp = payCol ? String(row[payCol] || '').toLowerCase().trim() : 'cash';
-        if (pp === 'cash') self._day_(days, dk, outlet).cashPurchases += Number(row[amountCol]) || 0;
+        if (pp === 'cash') self._day_(days, dk, outlet, cur).cashPurchases += Number(row[amountCol]) || 0;
       } else if (source === 'DEPOSITS') {
         var da = Number(row[amountCol]) || 0;
         if (da <= 0) return;
-        var dd = self._day_(days, dk, outlet);
+        var dd = self._day_(days, dk, outlet, cur);
         dd.deposits += da;
         var acct = accountCol ? String(row[accountCol] || '').toUpperCase().trim() : '';
         var payKey = methodCol ? String(row[methodCol] || '').trim() : '';
@@ -262,15 +292,15 @@ var CashWarehouse = {
     return ['totalSales', 'cashSales', 'cashExpenses', 'deductibleExpenses', 'cashPurchases', 'deposits', 'depositsQris', 'depositsTransfer'];
   },
 
-  _emptyDay_: function (date, outlet) {
-    var d = { date: date, outlet: outlet, salesByMethod: {}, depositsByMethod: {} };
+  _emptyDay_: function (date, outlet, currency) {
+    var d = { date: date, outlet: outlet, currency: currency || '', salesByMethod: {}, depositsByMethod: {} };
     this._allFields_().forEach(function (f) { d[f] = 0; });
     return d;
   },
 
-  _day_: function (days, date, outlet) {
-    var k = date + '\u0001' + outlet;
-    return days[k] || (days[k] = this._emptyDay_(date, outlet));
+  _day_: function (days, date, outlet, currency) {
+    var k = date + '\u0001' + outlet + '\u0001' + (currency || '');
+    return days[k] || (days[k] = this._emptyDay_(date, outlet, currency));
   },
 
   _clearSource_: function (days, source) {
@@ -292,7 +322,7 @@ var CashWarehouse = {
     Repo.readTable('CASH_WAREHOUSE').rows.forEach(function (r) {
       var date = dateOf(r['Date']);
       if (!date) return;
-      var d = self._day_(days, date, String(r['Outlet'] == null ? '' : r['Outlet']));
+      var d = self._day_(days, date, String(r['Outlet'] == null ? '' : r['Outlet']), normalizeCurrencyCode_(r[CURRENCY_HEADER]));
       self._allFields_().forEach(function (f) { d[f] += Number(r[self.COLUMN[f]]) || 0; });
       d.salesByMethod = json(r['Sales By Method']);
       d.depositsByMethod = json(r['Deposits By Method']);
@@ -300,17 +330,19 @@ var CashWarehouse = {
     return days;
   },
 
-  _writeWarehouse_: function (days, now) {
+  _writeWarehouse_: function (days, now, withCurrency) {
     var self = this;
     var rows = Object.keys(days).map(function (k) { return days[k]; }).filter(function (d) {
       return self._allFields_().some(function (f) { return d[f] !== 0; }) ||
         Object.keys(d.salesByMethod).length || Object.keys(d.depositsByMethod).length;
-    }).sort(function (a, b) { return a.date.localeCompare(b.date) || a.outlet.localeCompare(b.outlet); });
+    }).sort(function (a, b) { return a.date.localeCompare(b.date) || a.outlet.localeCompare(b.outlet) || a.currency.localeCompare(b.currency); });
+    if (withCurrency || rows.some(function (d) { return d.currency; })) Repo.ensureColumn('CASH_WAREHOUSE', CURRENCY_HEADER);
     Repo.replaceRows('CASH_WAREHOUSE', rows.map(function (d) {
       var o = { 'Date': "'" + d.date, 'Outlet': d.outlet, 'Updated At': now.toISOString() };
       self._allFields_().forEach(function (f) { o[self.COLUMN[f]] = d[f]; });
       o['Sales By Method'] = JSON.stringify(d.salesByMethod);
       o['Deposits By Method'] = JSON.stringify(d.depositsByMethod);
+      if (d.currency) o[CURRENCY_HEADER] = d.currency;
       return o;
     }));
   },

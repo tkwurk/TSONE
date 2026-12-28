@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthContext } from '@/services/api'
-import { Button, CsvExportButton, Field, FormRow, Notice, Select } from '@/components/ui'
+import { Button, CsvExportButton, Field, FormRow, Notice, Select, SubTabs } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { currencyOf } from '@/lib/currency'
 import { fetchCashDailyReport, type CashDailyDay, type CashDailyReport } from '../api'
 import './dailyCash.css'
 
@@ -15,7 +16,9 @@ type Amounts = Omit<CashDailyDay, 'date' | 'month' | 'dailyNet'>
 export function DailyCashReport({ auth }: { auth: AuthContext }) {
   const tableRef = useRef<HTMLDivElement>(null)
   const { t, lang, fmtAmount } = useI18n()
-  const [report, setReport] = useState<CashDailyReport | null>(null)
+  const [data, setData] = useState<CashDailyReport | null>(null)
+  /** Currency shown; '' = the main currency. */
+  const [currency, setCurrency] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [month, setMonth] = useState('all')
@@ -28,12 +31,18 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
     const r = await fetchCashDailyReport(auth)
     setLoading(false)
     if (!r.success || !r.data) return setError(String(r.error ?? t('cashDaily.failed')).replace(/^Pipeline failed at step "[^"]+": /, ''))
-    setReport(r.data)
+    setData(r.data)
   }, [auth, t])
 
   useEffect(() => {
     load()
   }, [load])
+
+  /** One report per currency, the main currency first. Amounts are never added across them. */
+  const reports = data ? [data, ...(data.currencies ?? [])] : []
+  const report = reports.find((r) => (r.currency ?? '') === currency) ?? data
+  const several = reports.length > 1
+  const code = currencyOf(report?.currency).code
 
   const locale = lang === 'id' ? 'id-ID' : 'en-GB'
   // Date keys are calendar dates (no time): format them as UTC so the device zone can't shift them.
@@ -48,7 +57,7 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
   )
   const monthLabel = (key: string) => fmtMonth.format(new Date(`${key}-01T00:00:00Z`))
 
-  const num = (v: number) => fmtAmount(Math.abs(v || 0))
+  const num = (v: number) => fmtAmount(Math.abs(v || 0), report?.currency)
   const pos = (v: number) => (v ? <span className="cd-pos">{num(v)}</span> : <span className="cd-zero">—</span>)
   const neg = (v: number) => (v ? <span className="cd-neg">{num(v)}</span> : <span className="cd-zero">—</span>)
   const net = (v: number) =>
@@ -57,6 +66,9 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
 
   const salesMethods = report?.salesMethods ?? []
   const depositMethods = report?.depositMethods ?? []
+
+  /** Shown only when cash was exchanged. */
+  const exchanged = !!report?.days.some((d) => d.cashExchanged)
 
   const header = (
     <tr>
@@ -86,6 +98,7 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
       ) : (
         <th>{t('cashDaily.transferDeposits')}</th>
       )}
+      {exchanged && <th>{t('exch.net')}</th>}
       <th>{t('cashDaily.dailyNet')}</th>
       <th>{t('dep.cashInHand')}</th>
     </tr>
@@ -118,13 +131,14 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
       ) : (
         <td>{neg(d.depositsTransfer)}</td>
       )}
+      {exchanged && <td>{net(d.cashExchanged ?? 0)}</td>}
       <td>{net(netValue)}</td>
       <td>{cih(d.cashInHand)}</td>
     </>
   )
 
   const dayRow = (d: CashDailyDay, indent: boolean) => {
-    const isToday = d.date === report?.today
+    const isToday = d.date === data?.today
     return (
       <tr key={d.date} className={isToday ? 'cd-today' : undefined}>
         <td className={'cd-date' + (indent ? ' cd-indent' : '')}>
@@ -142,6 +156,16 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
 
   return (
     <div className="cash-daily">
+      {several && (
+        <SubTabs
+          tabs={reports.map((r) => ({ id: r.currency ?? '', label: currencyOf(r.currency).code }))}
+          active={report?.currency ?? ''}
+          onChange={(c) => {
+            setCurrency(c)
+            setMonth('all')
+          }}
+        />
+      )}
       <FormRow>
         <Field label={t('cashDaily.month')}>
           <Select value={month} onChange={(e) => setMonth(e.target.value)}>
@@ -164,11 +188,11 @@ export function DailyCashReport({ auth }: { auth: AuthContext }) {
         <Button variant="ghost" onClick={load} disabled={loading}>
           {loading ? t('common.loading') : '↻'}
         </Button>
-        <CsvExportButton target={tableRef} name="daily-cash" disabled={!report || days.length === 0} />
+        <CsvExportButton target={tableRef} name={several ? `daily-cash-${code}` : 'daily-cash'} disabled={!report || days.length === 0} />
       </div>
-      <p className="muted">{t('cashDaily.formula')}</p>
+      <p className="muted">{t('cashDaily.formula')}{exchanged ? ` + ${t('exch.net')}` : ''}</p>
       {error && <Notice tone="error">{error}</Notice>}
-      {report?.stale && <Notice tone="info">{t('cashDaily.stale')}</Notice>}
+      {data?.stale && <Notice tone="info">{t('cashDaily.stale')}</Notice>}
       {loading && !report && <p className="muted">{t('common.loading')}</p>}
 
       {report && (

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button, Notice } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { cleanSum, getCurrency, lineTotal, priceStep, roundMoney } from '@/lib/currency'
+import { cleanSum, currencyOf, lineTotal, priceStep, roundMoney } from '@/lib/currency'
 import type { CartItem, DiscountMode, PaymentDecision, PaymentMethod, PaymentSplit } from '../types'
 import { computeDiscount, isCashLike, isFreeMethod, paymentIcon, resolveOpenCashDrawer } from '../types'
 import './payment.css'
@@ -10,17 +10,18 @@ type Mode = 'single' | 'split'
 type Stage = 'choose' | 'cash'
 
 /** Quick-cash notes: 50k / 100k for rupiah, 50 / 100 for dollars. */
-const quickCash = () => [priceStep() * 50, priceStep() * 100]
-const moneyInputMode = () => (getCurrency().decimals ? 'decimal' : 'numeric')
+const quickCash = (currency?: string) => [priceStep(currency) * 50, priceStep(currency) * 100]
 
 /**
  * Payment step shown after "Submit order" — mirrors the original ui_checkout.html
  * + ui_splitPayment.html: choose a method, optional discount (amount or %), or a
  * split payment; cash (or the cash leg of a split) goes through a cash-tendered
  * screen that computes change. Split is not allowed together with a discount.
+ * All items are in one currency; a mixed cart comes here once per currency.
  */
 export function PaymentScreen({
   items,
+  currency,
   methods,
   loadingMethods,
   methodsError,
@@ -29,6 +30,8 @@ export function PaymentScreen({
   onBack,
 }: {
   items: CartItem[]
+  /** Currency of all items; left out = the main currency. */
+  currency?: string
   methods: PaymentMethod[]
   loadingMethods: boolean
   methodsError?: string | null
@@ -36,8 +39,10 @@ export function PaymentScreen({
   onConfirm: (decision: PaymentDecision) => void
   onBack: () => void
 }) {
-  const { t, fmtMoney, moneySymbol } = useI18n()
-  const subtotal = useMemo(() => cleanSum(items.reduce((s, i) => s + lineTotal(i.price, i.qty), 0)), [items])
+  const { t, fmtMoney: format, moneySymbol } = useI18n()
+  const fmtMoney = (n: number) => format(n, currency)
+  const moneyInputMode = currencyOf(currency).decimals ? 'decimal' : 'numeric'
+  const subtotal = useMemo(() => cleanSum(items.reduce((s, i) => s + lineTotal(i.price, i.qty, currency), 0), currency), [items, currency])
 
   const [mode, setMode] = useState<Mode>('single')
   const [stage, setStage] = useState<Stage>('choose')
@@ -68,8 +73,8 @@ export function PaymentScreen({
   // "Free" overrides any entered discount: the whole order is the discount.
   const discountValue = isFree ? subtotal : parseFloat(discountInput) || 0
   const effectiveMode: DiscountMode = isFree ? 'amount' : discountMode
-  const discount = isFree ? roundMoney(subtotal) : computeDiscount(subtotal, discountMode, discountValue)
-  const total = cleanSum(subtotal - discount)
+  const discount = isFree ? roundMoney(subtotal, currency) : computeDiscount(subtotal, discountMode, discountValue, currency)
+  const total = cleanSum(subtotal - discount, currency)
   const hasDiscount = discount > 0
 
   const splitLines: PaymentSplit[] = useMemo(
@@ -80,7 +85,7 @@ export function PaymentScreen({
     [available, splits],
   )
   const splitSum = splitLines.reduce((s, l) => s + l.amount, 0)
-  const splitRemaining = cleanSum(subtotal - splitSum)
+  const splitRemaining = cleanSum(subtotal - splitSum, currency)
   const splitValid = splitLines.length >= 2 && splitRemaining === 0
   const splitCashPortion = splitLines.filter((s) => isCashLike(s.method)).reduce((a, s) => a + s.amount, 0)
 
@@ -88,9 +93,9 @@ export function PaymentScreen({
 
   // Cash-tendered stage: the amount that must be covered by cash.
   // Rounded as displayed (whole rupiah, cents): fractional quantities can leave a fraction nobody can pay.
-  const cashDue = roundMoney(mode === 'split' ? splitCashPortion : total)
+  const cashDue = roundMoney(mode === 'split' ? splitCashPortion : total, currency)
   const tendered = parseFloat(tenderedInput) || 0
-  const change = cleanSum(tendered - cashDue)
+  const change = cleanSum(tendered - cashDue, currency)
   const tenderedOk = tendered >= cashDue
 
   const buildDecision = (cash?: { tendered: number; change: number }): PaymentDecision => {
@@ -144,7 +149,7 @@ export function PaymentScreen({
 
   const fillRemaining = (name: string) => {
     const others = splitLines.filter((s) => s.method !== name).reduce((s, l) => s + l.amount, 0)
-    setSplits((prev) => ({ ...prev, [name]: String(Math.max(0, cleanSum(subtotal - others))) }))
+    setSplits((prev) => ({ ...prev, [name]: String(Math.max(0, cleanSum(subtotal - others, currency))) }))
   }
 
   if (stage === 'cash') {
@@ -175,7 +180,7 @@ export function PaymentScreen({
           <input
             className="pay__tendered"
             type="number"
-            inputMode={moneyInputMode()}
+            inputMode={moneyInputMode}
             step="any"
             min={0}
             autoFocus
@@ -187,8 +192,8 @@ export function PaymentScreen({
             <button type="button" onClick={() => setTenderedInput(String(cashDue))}>
               {t('pay.exact')}
             </button>
-            {quickCash().map((n) => (
-              <button key={n} type="button" onClick={() => setTenderedInput(String(cleanSum(tendered + n)))}>
+            {quickCash(currency).map((n) => (
+              <button key={n} type="button" onClick={() => setTenderedInput(String(cleanSum(tendered + n, currency)))}>
                 +{n >= 1000 ? `${n / 1000}k` : n}
               </button>
             ))}
@@ -232,7 +237,7 @@ export function PaymentScreen({
           <li key={i.key}>
             <span className="name">{i.name}</span>
             <span className="muted">{i.qty}×</span>
-            <span>{fmtMoney(lineTotal(i.price, i.qty))}</span>
+            <span>{fmtMoney(lineTotal(i.price, i.qty, currency))}</span>
           </li>
         ))}
       </ul>
@@ -269,7 +274,7 @@ export function PaymentScreen({
                   className={discountMode === 'amount' ? 'active' : ''}
                   onClick={() => setDiscountMode('amount')}
                 >
-                  {moneySymbol}
+                  {moneySymbol(currency)}
                 </button>
                 <button
                   type="button"
@@ -331,7 +336,7 @@ export function PaymentScreen({
                 </span>
                 <input
                   type="number"
-                  inputMode={moneyInputMode()}
+                  inputMode={moneyInputMode}
                   step="any"
                   min={0}
                   value={splits[m.name] ?? ''}

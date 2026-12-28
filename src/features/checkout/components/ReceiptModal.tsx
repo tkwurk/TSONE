@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n'
 import { lineTotal } from '@/lib/currency'
@@ -12,8 +13,14 @@ import './receipt.css'
  * full-screen overlay where only the 80mm receipt is printed. Rendered via a
  * portal directly under #root so the print stylesheet can isolate it.
  */
-export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
-  const { t, lang, fmtAmount } = useI18n()
+export function ReceiptModal({ receipt: last, onClose }: { receipt: Receipt; onClose: () => void }) {
+  const { t, lang, fmtAmount: format, fmtMoney } = useI18n()
+  // A cart paid in several currencies has one receipt per currency.
+  const all = [...(last.earlier ?? []), last]
+  const [shown, setShown] = useState(all.length - 1)
+  const receipt = all[shown] ?? last
+  const { currency } = receipt
+  const fmtAmount = (n: number) => format(n, currency)
   const locale = lang === 'id' ? 'id-ID' : 'en-US'
   const when = new Date(receipt.at)
   const host = document.getElementById('root') ?? document.body
@@ -43,6 +50,12 @@ export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: 
         <Button variant={isAndroid() ? 'ghost' : undefined} onClick={() => window.print()}>
           🖨️ {t('receipt.print')}
         </Button>
+        {all.length > 1 &&
+          all.map((r, i) => (
+            <Button key={r.orderNumber + i} variant={i === shown ? 'primary' : 'ghost'} aria-pressed={i === shown} onClick={() => setShown(i)}>
+              🧾 {fmtMoney(r.total, r.currency)}
+            </Button>
+          ))}
         <Button variant="ghost" onClick={onClose}>
           ✕ {t('receipt.close')}
         </Button>
@@ -63,7 +76,7 @@ export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: 
           <div key={i.key} className="receipt__row">
             <div className="receipt__name">{i.name}</div>
             <div className="receipt__qty">{i.qty}x</div>
-            <div className="receipt__amt">{fmtAmount(lineTotal(i.price, i.qty))}</div>
+            <div className="receipt__amt">{fmtAmount(lineTotal(i.price, i.qty, currency))}</div>
           </div>
         ))}
         <div className="receipt__rule" />
@@ -80,7 +93,10 @@ export function ReceiptModal({ receipt, onClose }: { receipt: Receipt; onClose: 
           </>
         )}
         <div className="receipt__row receipt__bold receipt__total">
-          <div className="receipt__name">{t('checkout.total')}</div>
+          <div className="receipt__name">
+            {t('checkout.total')}
+            {currency && ` (${currency})`}
+          </div>
           <div className="receipt__amt">{fmtAmount(receipt.total)}</div>
         </div>
         {receipt.paymentSplits?.length ? (

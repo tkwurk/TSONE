@@ -60,7 +60,7 @@ function backend(rows, options = {}) {
       createTextOutput: (text) => ({ setMimeType: () => JSON.parse(text) }),
     },
   })
-  for (const file of ['utils.js', 'accessControl.js', 'repo.gs', 'reportingWorker.gs', 'orchestrator.gs', 'apiRouter.gs']) {
+  for (const file of ['utils.js', 'currency.gs', 'accessControl.js', 'repo.gs', 'reportingWorker.gs', 'orchestrator.gs', 'apiRouter.gs']) {
     vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', file), 'utf8'), context, { filename: file })
   }
   context.Repo.adapter = {

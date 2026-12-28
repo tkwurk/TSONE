@@ -11,6 +11,7 @@ function load() {
   const mod = { exports: {} }
   const req = (id) => {
     if (id === './dates') return { localDate: () => '2026-12-24' }
+    if (id === './currency') return { currencySymbol: () => 'Rp', getCurrency: () => ({ code: 'IDR', decimals: 0 }) }
     throw new Error('unexpected require ' + id)
   }
   new Function('exports', 'require', 'module', js)(mod.exports, req, mod)

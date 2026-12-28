@@ -22,9 +22,24 @@ export const fetchAdminProducts = async (auth: AuthContext): Promise<ProductsBun
 export const saveProduct = (product: Record<string, string>, auth: AuthContext) =>
   callSecure<{ productCode?: string }>('saveProductSecure', { product }, auth)
 export const updateProductFields = (
-  p: { productCode: string; type: string; name?: string; price?: number | string; active?: 'Y' | 'N' },
+  p: { productCode: string; type: string; name?: string; price?: number | string; currency?: string; active?: 'Y' | 'N' },
   auth: AuthContext,
-) => callSecure('updateProductFieldsSecure', p, auth)
+  // The server matches on productType: a Sell and a Buy product can share a code.
+) => callSecure('updateProductFieldsSecure', { ...p, productType: p.type }, auth)
+
+// ---------- Extra currencies ----------
+export interface ExtraCurrencies {
+  /** False on outlets whose server does not support them (yet): hide everything about them. */
+  ready: boolean
+  codes: string[]
+}
+export const NO_EXTRA_CURRENCIES: ExtraCurrencies = { ready: false, codes: [] }
+export const fetchExtraCurrencies = async (auth: AuthContext): Promise<ExtraCurrencies> => {
+  const r = await api.outletSettings<{ extraCurrencies?: string[]; extraCurrenciesReady?: boolean }>(auth)
+  return r.success && r.data?.extraCurrenciesReady ? { ready: true, codes: r.data.extraCurrencies ?? [] } : NO_EXTRA_CURRENCIES
+}
+export const saveExtraCurrencies = (currencies: string[], auth: AuthContext) =>
+  api.saveExtraCurrencies<{ extraCurrencies: string[] }>(currencies, auth)
 
 // ---------- Checklist admin ----------
 export interface ChecklistDefAdmin {

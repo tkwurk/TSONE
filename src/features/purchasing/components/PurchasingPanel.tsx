@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Panel, Select, SubTabs, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { cleanSum, getCurrency, lineTotal, roundMoney } from '@/lib/currency'
+import { cleanSum, currencyOf, lineTotal, roundMoney, storedCurrency } from '@/lib/currency'
+import { useExtraCurrencies } from '@/features/adminOrders/useExtraCurrencies'
+import { CurrencyField } from '@/features/adminOrders/components/CurrencyField'
 import { fetchPaymentMethodsForModule, paymentIcon } from '@/features/checkout'
 import type { PaymentMethod } from '@/features/checkout'
 import { PurchasingHistoryPanel } from './PurchasingHistoryPanel'
@@ -66,7 +68,7 @@ function BuyPanel({
   msg,
   setMsg,
   t,
-  fmtMoney,
+  fmtMoney: fmtIn,
   fmtNum,
 }: {
   auth: AuthContext
@@ -74,10 +76,14 @@ function BuyPanel({
   msg: Msg | null
   setMsg: (m: Msg | null) => void
   t: (k: string) => string
-  fmtMoney: (n: number) => string
+  fmtMoney: (n: number, currency?: string) => string
   fmtNum: (n: number) => string
 }) {
   const [products, setProducts] = useState<BuyProduct[]>([])
+  /** One purchase = one currency; '' = the main currency. */
+  const [currency, setCurrency] = useState('')
+  const extraCurrencies = useExtraCurrencies(auth)
+  const fmtMoney = (n: number) => fmtIn(n, currency)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [account, setAccount] = useState('')
   const [loading, setLoading] = useState(false)
@@ -131,6 +137,8 @@ function BuyPanel({
   )
 
   const keyOf = (p: BuyProduct) => str(p.PRODUCTCODE) || `${str(p.CATEGORY)}::${str(p.NAME)}`
+  /** Priced in another currency than this purchase: never converted, so the price paid is typed. */
+  const otherCurrency = (p: BuyProduct) => storedCurrency(p.CURRENCY) !== currency
   const toItem = (p: BuyProduct): Omit<PurchaseItem, 'qty'> => ({
     key: keyOf(p),
     name: str(p.NAME),
@@ -140,9 +148,10 @@ function BuyPanel({
     supplier: str(p.SUPPLIER),
     buyUnit: str(p.BUYUNIT),
     buyUnitSize: str(p.BUYUNITSIZE),
-    price: num(p.BUYPRICE) || num(p.PRICE),
+    price: otherCurrency(p) ? 0 : num(p.BUYPRICE) || num(p.PRICE),
+    needsPrice: otherCurrency(p),
     mode: local ? str(p.MODE) || 'L' : str(p.MODE),
-    isVariable: ['yes', 'y'].includes(str(p.QUANTITYVARIABLE).trim().toLowerCase()),
+    isVariable: otherCurrency(p) || ['yes', 'y'].includes(str(p.QUANTITYVARIABLE).trim().toLowerCase()),
   })
 
   const lineOf = (key: string) => cart.find((c) => c.key === key)
@@ -191,19 +200,19 @@ function BuyPanel({
     if (field === 'total') {
       next.totalTyped = total > 0
       if (total > 0 && qty > 0) {
-        price = roundMoney(total / qty)
+        price = roundMoney(total / qty, currency)
         next.price = String(price)
       }
     } else if (field === 'qty') {
       if (next.totalTyped && total > 0 && qty > 0) {
-        price = roundMoney(total / qty)
+        price = roundMoney(total / qty, currency)
         next.price = String(price)
       } else {
-        next.total = qty > 0 && price > 0 ? String(roundMoney(qty * price)) : ''
+        next.total = qty > 0 && price > 0 ? String(roundMoney(qty * price, currency)) : ''
       }
     } else {
       next.totalTyped = false
-      next.total = qty > 0 && price > 0 ? String(roundMoney(qty * price)) : ''
+      next.total = qty > 0 && price > 0 ? String(roundMoney(qty * price, currency)) : ''
     }
 
     setDraft((d) => ({ ...d, [base.key]: next }))
@@ -236,11 +245,13 @@ function BuyPanel({
     setCartOpen(true)
   }
 
-  const total = cleanSum(cart.reduce((s, c) => s + lineTotal(c.price, c.qty), 0))
+  const total = cleanSum(cart.reduce((s, c) => s + lineTotal(c.price, c.qty, currency), 0), currency)
 
   const proceed = async () => {
     if (!account) return setMsg({ tone: 'error', text: t('purch.noAccount') })
     if (!cart.length) return setMsg({ tone: 'error', text: t('purch.noItems') })
+    const unpriced = cart.find((c) => c.needsPrice && !c.price)
+    if (unpriced) return setMsg({ tone: 'error', text: `${t('purch.enterPrice')} ${currencyOf(currency).code}: ${unpriced.name}` })
     setMsg(null)
     setStep('payment')
     if (!methods.length) setMethods(await fetchPaymentMethodsForModule(auth, local ? 'localpurchasing' : 'purchasing'))
@@ -248,7 +259,7 @@ function BuyPanel({
 
   const pay = async (method: string) => {
     setSubmitting(true)
-    const r = await recordPurchase({ items: cart, account, payment: method }, auth)
+    const r = await recordPurchase({ items: cart, account, payment: method, currency }, auth)
     setSubmitting(false)
     if (r.ok) {
       setMsg({ tone: 'info', text: `${t('purch.saved')} — ${fmtMoney(total)}` })
@@ -309,10 +320,21 @@ function BuyPanel({
                   ))}
                 </Select>
               </Field>
+              <CurrencyField
+                extras={extraCurrencies}
+                value={currency}
+                disabled={cart.length > 0}
+                onChange={(c) => {
+                  setCurrency(c)
+                  setDraft({})
+                }}
+              />
               <Field label={t('checkout.search')}>
                 <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('checkout.search')} />
               </Field>
             </FormRow>
+
+            {extraCurrencies.length > 0 && cart.length > 0 && <p className="muted">{t('purch.currencyLocked')}</p>}
 
             {!query && (
               <div className="category-nav">
@@ -345,6 +367,9 @@ function BuyPanel({
                         <div className="muted">
                           {str(r.SUPPLIER)} · {str(r.BUYUNIT)}
                           {r.BUYUNITSIZE ? ` ${str(r.BUYUNITSIZE)}` : ''}
+                          {otherCurrency(r as BuyProduct)
+                            ? ` · ${fmtIn(num(r.BUYPRICE) || num(r.PRICE), storedCurrency(r.CURRENCY))}`
+                            : ''}
                         </div>
                       </>
                     ),
@@ -357,18 +382,18 @@ function BuyPanel({
                       const base = toItem(r as BuyProduct)
                       const line = lineOf(base.key)
                       if (!base.isVariable) {
-                        const tot = line ? lineTotal(line.price, line.qty) : 0
+                        const tot = line ? lineTotal(line.price, line.qty, currency) : 0
                         return tot ? <span style={{ color: tot < 0 ? '#dc2626' : undefined, fontWeight: 600 }}>{fmtMoney(Math.abs(tot))}</span> : ''
                       }
                       return (
                         <input
                           className="ss-input"
                           type="number"
-                          inputMode={getCurrency().decimals ? 'decimal' : 'numeric'}
+                          inputMode={currencyOf(currency).decimals ? 'decimal' : 'numeric'}
                           min={0}
                           step="any"
                           placeholder={t('purch.enterTotal')}
-                          value={draft[base.key]?.total ?? (line ? String(roundMoney(Math.abs(line.qty * line.price))) : '')}
+                          value={draft[base.key]?.total ?? (line ? String(roundMoney(Math.abs(line.qty * line.price), currency)) : '')}
                           onChange={(e) => editVariable(base, 'total', e.target.value)}
                         />
                       )
@@ -386,7 +411,7 @@ function BuyPanel({
                         <input
                           className="ss-input"
                           type="number"
-                          inputMode={getCurrency().decimals ? 'decimal' : 'numeric'}
+                          inputMode={currencyOf(currency).decimals ? 'decimal' : 'numeric'}
                           min={0}
                           step="any"
                           placeholder={String(Math.abs(base.price) || 0)}
@@ -500,7 +525,7 @@ function BuyPanel({
                     </span>
                     <span className="muted" style={{ color: c.price < 0 ? '#dc2626' : undefined }}>
                       {c.price < 0 ? '−' : ''}
-                      {fmtMoney(Math.abs(lineTotal(c.price, c.qty)))}
+                      {fmtMoney(Math.abs(lineTotal(c.price, c.qty, currency)))}
                     </span>
                     <button type="button" className="soldout-btn" onClick={() => removeLine(c.key)} aria-label="Remove">
                       ✕

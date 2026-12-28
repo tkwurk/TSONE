@@ -73,11 +73,14 @@ function recordDeposit(deposit) {
     if (!session || !session.username) {
       return apiFail('Invalid or expired session', 'DEPOSIT_SESSION_INVALID');
     }
+    // Refused when the outlet does not accept it; '' = the main currency.
+    var currency = storedCurrency_(deposit.currency);
+    var amount = Number(deposit.amount) || 0;
     var timestamp = new Date();
 
     var row = [
       formatTimestampForSheet(timestamp),
-      Number(deposit.amount) || 0,
+      currencyDecimals_(currency) > 0 ? roundMoney_(amount, currency) : amount,
       deposit.account || "",
       deposit.note || "",
       session.username || "",
@@ -85,7 +88,7 @@ function recordDeposit(deposit) {
       deposit.paymentMethod || 'Dana'
     ];
 
-    sheet.appendRow(row);
+    sheet.appendRow(withCurrency_('DEPOSITS', [row], currency)[0]);
     return apiOk({ message: 'Deposit recorded' }, 'DEPOSIT_SAVED');
   } catch (error) {
     Logger.log("ERROR in recordDeposit: " + error.toString());
@@ -118,6 +121,7 @@ function getDepositHistory(deviceId, username) {
   const noteIdx = headers.findIndex(h => /note/i.test(h));
   const userIdx = headers.findIndex(h => /user(name)?/i.test(h));
   const paymentMethodIdx = headers.findIndex(h => /paymentmethod|payment.?method/i.test(h));
+  const currencyIdx = currencyColIndex_(headers);
 
   // Fallback: if Account column not found by header name, use fixed column index (C = index 2)
   if (accountIdx < 0) {
@@ -157,7 +161,8 @@ function getDepositHistory(deviceId, username) {
     note: noteIdx >= 0 ? row[noteIdx] : "",
     user: userIdx >= 0 ? row[userIdx] : "",
     outlet: outletIdx >= 0 ? row[outletIdx] : "",
-    paymentMethod: paymentMethodIdx >= 0 ? (row[paymentMethodIdx] || "") : ""
+    paymentMethod: paymentMethodIdx >= 0 ? (row[paymentMethodIdx] || "") : "",
+    currency: rowCurrency_(row, currencyIdx)
   }));
   
   Logger.log("getDepositHistory - Returning " + result.length + " deposit records");

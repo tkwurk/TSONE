@@ -4,7 +4,7 @@ import { callSecure } from '@/services/api'
 import type { AuthContext } from '@/services/api'
 import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { lineTotal } from '@/lib/currency'
+import { lineTotal, sumByCurrency } from '@/lib/currency'
 
 interface AdminOrder {
   rowIndex: number
@@ -19,6 +19,8 @@ interface AdminOrder {
   orderNumber: string
   category: string
   productCode: string
+  /** Blank or missing = the main currency. */
+  currency?: string
 }
 type Msg = { tone: 'info' | 'error'; text: string }
 const today = () => localDate()
@@ -28,7 +30,7 @@ const today = () => localDate()
  * date range/outlet, inline-edit qty/price (bulk save), delete a line.
  */
 export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
-  const { t, fmtMoney, fmtNum } = useI18n()
+  const { t, fmtMoney, fmtNum, fmtTotals } = useI18n()
   const [from, setFrom] = useState(today)
   const [to, setTo] = useState(today)
   const [outlet, setOutlet] = useState(auth.outlet)
@@ -72,7 +74,7 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
     () => orders.filter((o) => !q || o.itemName.toLowerCase().includes(q) || o.orderNumber.toLowerCase().includes(q) || (o.username || '').toLowerCase().includes(q)),
     [orders, q],
   )
-  const totalSales = visible.reduce((s, o) => s + (o.total || 0), 0)
+  const totalSales = sumByCurrency(visible, (o) => o.total || 0, (o) => o.currency)
   const dirty = Object.keys(edits).length
 
   const isOrderDeletable = useCallback((o: AdminOrder) => {
@@ -85,7 +87,7 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
       const o = orders.find((x) => x.rowIndex === Number(row))!
       const qty = e.qty !== undefined ? Number(e.qty) : o.qty
       const price = e.price !== undefined ? Number(e.price) : o.price
-      return { rowIndex: Number(row), qty, price, total: lineTotal(price, qty) }
+      return { rowIndex: Number(row), qty, price, total: lineTotal(price, qty, o.currency) }
     })
     setSaving(true)
     const r = await callSecure<{ updated?: number; errors?: string[]; depositsToCheck?: string[] }>(
@@ -179,7 +181,7 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
         )}
       </div>
       {msg && <Notice tone={msg.tone === 'error' ? 'error' : 'info'}>{msg.text}</Notice>}
-      <Stats items={[{ label: t('sales.lines'), value: fmtNum(visible.length) }, { label: t('dep.totalSales'), value: fmtMoney(totalSales) }, { label: '📅 Deletion window', value: 'Today & yesterday only' }]} />
+      <Stats items={[{ label: t('sales.lines'), value: fmtNum(visible.length) }, { label: t('dep.totalSales'), value: fmtTotals(totalSales) }, { label: '📅 Deletion window', value: 'Today & yesterday only' }]} />
       <DataTable
         rows={visible as unknown as Record<string, unknown>[]}
         rowKey={(r) => String(r.rowIndex)}
@@ -196,7 +198,8 @@ export function AdminOrdersPanel({ auth }: { auth: AuthContext }) {
               const row = Number(r.rowIndex)
               const qty = Number(edits[row]?.qty) || Number(r.qty) || 0
               const price = Number(r.price) || 0
-              return fmtMoney(lineTotal(price, qty))
+              const currency = (r as unknown as AdminOrder).currency
+              return fmtMoney(lineTotal(price, qty, currency), currency)
             },
           },
           { key: 'payment', label: t('checkout.payment') },

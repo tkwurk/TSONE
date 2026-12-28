@@ -145,12 +145,18 @@ export const api = {
     callOrchestratedStep<T>('cooking.audit.requested', 'cookingAudit', { startDate, endDate }, auth),
   cashDaily: <T = unknown>(auth?: AuthContext) =>
     callOrchestratedStep<T>('cash.daily.requested', 'cashDaily', {}, auth),
+  exchangeCash: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>
+    callOrchestratedStep<T>('cash.exchanged', 'cashExchange', payload, auth),
+  cashExchanges: <T = unknown>(auth?: AuthContext) =>
+    callOrchestratedStep<T>('cash.exchange.history.requested', 'cashExchanges', {}, auth),
   outletSetup: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>
     callOrchestratedStep<T>('outlet.setup.requested', 'outletSetup', payload, auth),
   registerOutlet: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>
     callOrchestratedStep<T>('outlet.registered', 'outletRegister', payload, auth),
   outletSettings: <T = unknown>(auth?: AuthContext) =>
     callOrchestratedStep<T>('outlet.settings.requested', 'outletSettings', {}, auth),
+  saveExtraCurrencies: <T = unknown>(currencies: string[], auth?: AuthContext) =>
+    callOrchestratedStep<T>('outlet.currencies.changed', 'outletCurrencies', { currencies }, auth),
   suppliers: <T = unknown>(auth?: AuthContext) =>
     callOrchestratedStep<T>('supplier.list.requested', 'supplierList', {}, auth),
   saveSupplier: <T = unknown>(payload: ApiPayload, auth?: AuthContext) =>

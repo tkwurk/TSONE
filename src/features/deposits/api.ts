@@ -11,9 +11,15 @@ export interface CashSummary {
   totalCashExpenses: number
   totalDeductibleExpenses: number
   totalCashPurchases: number
+  /** Received minus given when notes were exchanged for another currency. */
+  cashExchanged?: number
   cashInHand: number
   currentMonthCashInHand?: number
   lastUpdated?: string
+  /** Set on the entries of `currencies` only; blank = the main currency. */
+  currency?: string
+  /** The position in each other currency in use. Never added to the amounts above. */
+  currencies?: CashSummary[]
 }
 
 export interface DepositRow {
@@ -24,6 +30,8 @@ export interface DepositRow {
   user: string
   outlet: string
   paymentMethod: string
+  /** Blank = the main currency. */
+  currency?: string
 }
 
 export interface Account {
@@ -57,9 +65,32 @@ export async function fetchDepositHistory(auth: AuthContext): Promise<DepositRow
 }
 
 export const recordDeposit = (
-  p: { amount: number; account: string; note: string; paymentMethod: string },
+  p: { amount: number; account: string; note: string; paymentMethod: string; currency?: string },
   auth: AuthContext,
 ) => callSecure<{ message?: string }>('recordDepositSecure', p, auth)
+
+// ---------- Cash exchanged for another currency ----------
+/** Notes given and received; blank currency = the main one. */
+export interface CashExchange {
+  paidCurrency: string
+  paidAmount: number
+  receivedCurrency: string
+  receivedAmount: number
+}
+
+export interface CashExchangeRow extends CashExchange {
+  at: string
+  note: string
+  user: string
+}
+
+export const newExchangeRequestId = () => `exchange-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+
+/** Reuse the same `requestId` when retrying one exchange, so it is saved once. */
+export const exchangeCash = (p: CashExchange & { note: string }, requestId: string, auth: AuthContext) =>
+  api.exchangeCash<CashExchange>({ ...p, clientRequestId: requestId }, auth)
+
+export const fetchCashExchanges = (auth: AuthContext) => api.cashExchanges<{ rows: CashExchangeRow[] }>(auth)
 
 // ---------- Daily cash report (all totals computed by the server) ----------
 interface CashDailyAmounts {
@@ -73,6 +104,8 @@ interface CashDailyAmounts {
   depositsTransfer: number
   salesByPaymentMethod: Record<string, number>
   depositsByPaymentMethod: Record<string, number>
+  /** Received minus given when notes were exchanged for another currency. */
+  cashExchanged?: number
   cashInHand: number
 }
 
@@ -98,6 +131,10 @@ export interface CashDailyReport {
   depositMethods: string[]
   /** The incremental sync was skipped (another one was running): numbers may lag a little. */
   stale?: boolean
+  /** Set on the entries of `currencies` only; blank = the main currency. */
+  currency?: string
+  /** The same report for each other currency in use. Never added to the amounts above. */
+  currencies?: Omit<CashDailyReport, 'outlet' | 'today' | 'stale'>[]
 }
 
 export const fetchCashDailyReport = (auth: AuthContext) => api.cashDaily<CashDailyReport>(auth)

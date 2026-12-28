@@ -33,7 +33,9 @@ function sendDailyPurchaseSummary() {
   var AMOUNT = 9;
   var MODE = 15; // "Mode" column index based on your header list
 
-  var categorySummary = {};
+  // One summary per currency ('' = the main one). Currencies are never added together.
+  var currencyCol = currencyColIndex_(data[0]);
+  var summaries = {};
   var lastRow = data.length - 1;
 
   // Scan bottom → top
@@ -53,6 +55,8 @@ function sendDailyPurchaseSummary() {
   const mode = String(row[MODE]).trim();
 if (mode === "N" || mode === "") continue;
 
+    var currency = rowCurrency_(row, currencyCol);
+    var categorySummary = summaries[currency] || (summaries[currency] = {});
     var cat = row[CATEGORY] || "Uncategorized";
     if (!categorySummary[cat]) {
       categorySummary[cat] = {
@@ -75,15 +79,22 @@ if (mode === "N" || mode === "") continue;
     categorySummary[cat].totalAmount += amount;
   }
 
-  if (Object.keys(categorySummary).length === 0) {
+  if (Object.keys(summaries).length === 0) {
     Logger.log("No purchases found for " + yesterdayStr);
     return;
   }
 
   // Build HTML email body
   var body = "<p>Hello Team,</p>";
-  body += "<p>TS3 - Purchase summary for <b>" + yesterdayStr + "</b>:</p>";
+  body += "<p>" + tOutlet + " - Purchase summary for <b>" + yesterdayStr + "</b>:</p>";
 
+  var codes = Object.keys(summaries).sort();
+  var several = codes.some(function(code) { return code; });
+  codes.forEach(function(currency) {
+  var code = currency || outletCurrency_().code;
+  var money = function(n) { return (several ? code + " " : "") + roundAmounts_(n, currency); };
+  if (several) body += "<h2>" + code + "</h2>";
+  var categorySummary = summaries[currency];
   var grandTotal = 0;
   for (var cat in categorySummary) {
     var catData = categorySummary[cat];
@@ -95,11 +106,12 @@ if (mode === "N" || mode === "") continue;
       body += "<tr><td>" + item.name + "</td><td>" + item.code + "</td><td>" + item.qty + "</td><td>" + item.price + "</td><td>" + item.amount + "</td></tr>";
     }
     body += "</table>";
-    body += "<p><b>Total for " + cat + ":</b> Qty: " + catData.totalQty + " | Amount: " + catData.totalAmount + "</p>";
+    body += "<p><b>Total for " + cat + ":</b> Qty: " + catData.totalQty + " | Amount: " + money(catData.totalAmount) + "</p>";
     grandTotal += catData.totalAmount;
   }
 
-  body += "<p><b>Grand Total:</b> " + grandTotal + "</p>";
+  body += "<p><b>Grand Total:</b> " + money(grandTotal) + "</p>";
+  });
   body += "<p>Best regards,<br>Purchase Bot</p>";
 
 Logger.log( recipients.join(","));

@@ -23,6 +23,8 @@ function setup(rows, { businessDate, calendarDate, syncOk = true }) {
       dailyRows: (outlet) => { seen.outlet = outlet; return rows },
     },
   })
+  vm.runInContext(src('currency.gs'), ctx, { filename: 'currency.gs' })
+  Object.assign(ctx, { outletCurrency_: () => ({ code: 'IDR', decimals: 0, defined: true }), extraCurrenciesOn_: () => false }) // a rupiah outlet
   vm.runInContext(src('reportingWorker.gs'), ctx, { filename: 'reportingWorker.gs' })
   return { R: ctx.ReportingWorker, seen }
 }
@@ -36,7 +38,7 @@ test('counts only the current day: cash sales − cash expenses − cash purchas
   const r = plain(R.cashInDrawer('TS3', new Date()))
   assert.equal(seen.outlet, 'TS3')
   assert.deepEqual(r, {
-    expected: 250000, cashSales: 1500000, cashExpenses: 50000, cashPurchases: 200000, cashDeposits: 1000000,
+    expected: 250000, cashSales: 1500000, cashExpenses: 50000, cashPurchases: 200000, cashDeposits: 1000000, cashExchanged: 0,
     from: '2026-12-24', to: '2026-12-24', stale: false,
   })
 })

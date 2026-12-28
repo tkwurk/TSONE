@@ -10,6 +10,8 @@ export type BuyProduct = Record<string, unknown> & {
   MODE?: string
   BUYPRICE?: number | string
   PRICE?: number | string
+  /** Currency of the prices; blank = the main currency. */
+  CURRENCY?: string
   BUYUNIT?: string
   BUYUNITSIZE?: string | number
   SUPPLIER?: string
@@ -33,6 +35,8 @@ export interface PurchaseItem {
   expiryDate?: string
   mode?: string
   isVariable?: boolean
+  /** The product is priced in another currency than the purchase: the price paid must be typed. */
+  needsPrice?: boolean
   isMisc?: boolean
 }
 
@@ -63,6 +67,8 @@ export type PurchaseHistoryRow = Record<string, unknown> & OrderedPurchase & {
   unit: string
   price: number
   total: number
+  /** Blank = the main currency. */
+  currency?: string
   account: string
   payment: string
   username: string
@@ -162,7 +168,7 @@ export async function fetchExpenseAccounts(): Promise<Account[]> {
 }
 
 export function recordPurchase(
-  p: { items: PurchaseItem[]; account: string; payment: string },
+  p: { items: PurchaseItem[]; account: string; payment: string; currency?: string },
   auth: AuthContext,
 ) {
   const id = Date.now() + '_' + Math.random().toString(36).slice(2, 11)
@@ -180,10 +186,10 @@ export function recordPurchase(
     mode: i.mode ?? '',
     isMisc: i.isMisc === true,
   }))
-  const total = cleanSum(items.reduce((s, i) => s + lineTotal(i.price, i.qty), 0))
+  const total = cleanSum(items.reduce((s, i) => s + lineTotal(i.price, i.qty, p.currency), 0), p.currency)
   return callSecure<{ purchaseId?: string }>(
     'recordPurchaseSecure',
-    { id, items, account: p.account, total, payment: p.payment, timestamp: new Date().toISOString() },
+    { id, items, account: p.account, total, payment: p.payment, ...(p.currency ? { currency: p.currency } : {}), timestamp: new Date().toISOString() },
     auth,
   )
 }

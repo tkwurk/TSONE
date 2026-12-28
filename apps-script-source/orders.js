@@ -18,7 +18,7 @@ function validateOrderCart_(order) {
 }
 
 function buildOrderItemRow_(timestamp, uniqueOrderNumber, item, order, session, resolvedOutlet) {
-  var itemTotal = moneyLineTotal_(item.qty, item.price);
+  var itemTotal = moneyLineTotal_(item.qty, item.price, order.currency);
   var productCode = generateProductCode(item);
   var outlet = resolvedOutlet || session.outlet || '';
   var payment = order.payment;
@@ -152,7 +152,7 @@ function buildAutoDepositRows_(order, session, timestamp, generatedOrderNumbers)
     // This allows individual order items to be deleted with their corresponding deposit.
     if (order.items && Array.isArray(order.items)) {
       order.items.forEach(function(item) {
-        var itemAmount = moneyLineTotal_(item.qty, item.price);
+        var itemAmount = moneyLineTotal_(item.qty, item.price, order.currency);
         pushDeposit(order.payment, itemAmount, order.destinationAccount, order.autoDeposit);
       });
     } else {
@@ -195,6 +195,8 @@ function saveOrder(orderJson) {
     }
 
     validateOrderCart_(order);
+    // Decided here, never taken from the client as it is.
+    order.currency = resolveOrderCurrency_(order.items);
 
     var timestamp = new Date();
     var baseOrderNumber = order.orderNumber
@@ -202,14 +204,14 @@ function saveOrder(orderJson) {
       : generateOrderNumber();
 
     var built = buildOrderRows_(order, session, timestamp, baseOrderNumber);
-    appendRowsAtomic_(sheet, applySplitDetail_(order, built.rows));
+    appendRowsAtomic_(sheet, withCurrency_('ORDERS', applySplitDetail_(order, built.rows), order.currency));
 
     var depositRows = buildAutoDepositRows_(order, session, timestamp, built.generatedOrderNumbers);
     if (depositRows.length) {
       try {
         var depositsSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.DEPOSITS);
         if (depositsSheet) {
-          appendRowsAtomic_(depositsSheet, depositRows);
+          appendRowsAtomic_(depositsSheet, withCurrency_('DEPOSITS', depositRows, order.currency));
         } else {
           Logger.log('WARNING: Deposits sheet not found, could not auto-deposit');
         }
@@ -298,8 +300,9 @@ function saveMissedOrdersSecure(params) {
     var timestamp = new Date();
     var baseOrderNumber = (data.orderNumber || 'MISS-' + timestamp.getTime()).replace(/-\d{3}$/, '');
     var rows = [];
+    var currencies = items.map(function(item) { return storedCurrency_(item.currency, item.name); });
     items.forEach(function(item, index) {
-      var itemTotal = moneyLineTotal_(item.qty, item.price);
+      var itemTotal = moneyLineTotal_(item.qty, item.price, currencies[index]);
       var itemNumber = String(index + 1).padStart(3, '0');
       var uniqueNumber = 'MISS-' + baseOrderNumber + '-' + itemNumber;
       var productCode = typeof generateProductCode === 'function' ? generateProductCode(item) : (item.name || '');
@@ -316,7 +319,7 @@ function saveMissedOrdersSecure(params) {
         productCode
       ]);
     });
-    appendRowsAtomic_(sheet, rows);
+    appendRowsAtomic_(sheet, withCurrency_('MISSED_ORDERS', rows, currencies));
 
     Logger.log("=== MISSED ORDERS SAVED: " + items.length + " items ===");
     return apiOk({ itemCount: items.length }, 'MISSED_SAVED');

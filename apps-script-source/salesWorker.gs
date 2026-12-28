@@ -111,13 +111,16 @@ var SalesWorker = {
         var note = lines.map(function (ln) { return ln.number; }).join(', ');
         var account = depositAccountForMethod_(method, '', cfg);
         var rows = [];
+        var currencies = [];
+        var currencyCol = currencyColIndex_(headers);
         lines.forEach(function (ln) {
           var amount = Number(ln.values[totalIdx]) || 0;
           if (amount <= 0) return;
           rows.push([parseSheetDate_(ln.values[tsIdx]), amount, account, note, session.username || '', outlet, method]);
+          currencies.push(rowCurrency_(ln.values, currencyCol));
           deposits += amount;
         });
-        if (rows.length) Repo.appendRows('DEPOSITS', rows);
+        if (rows.length) Repo.appendRows('DEPOSITS', withCurrency_('DEPOSITS', rows, currencies));
       }
 
       // The order's Discount expense (note = order number) follows the payment method.
@@ -125,6 +128,7 @@ var SalesWorker = {
 
       result = {
         orderNumber: base, method: method, lines: lines.length,
+        currency: rowCurrency_(clicked, currencyColIndex_(headers)),
         total: lines.reduce(function (s, ln) { return s + (Number(ln.values[totalIdx]) || 0); }, 0),
         deposited: deposits, discountMoved: discountMoved
       };

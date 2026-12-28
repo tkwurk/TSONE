@@ -5,6 +5,10 @@ export interface Receipt {
   orderNumber: string
   items: CartItem[]
   payment: string
+  /** Currency code when it is not the outlet's main currency. */
+  currency?: string
+  /** Receipts of the same cart already paid in other currencies. */
+  earlier?: Receipt[]
   total: number
   subtotal?: number
   discount?: number

@@ -3,8 +3,12 @@ import { Button, CsvExportButton, DataTable, Field, FormRow, Notice, Panel, Sele
 import type { Column } from '@/components/ui/DataTable'
 import type { AuthContext } from '@/services/api'
 import { useI18n } from '@/i18n'
+import { sumByCurrency } from '@/lib/currency'
 import { addDays, fmtDateOnly, fmtDateTime, localDate, localDateTime } from '@/lib/dates'
 import { changePurchaseAccount, fetchPurchaseHistory, type PurchaseHistory, type PurchaseHistoryFilters, type PurchaseHistoryGrouping, type PurchaseHistoryRow } from '../api'
+
+/** One total per currency; amounts in different currencies are never added together. */
+const totalsOf = (rows: PurchaseHistoryRow[]) => sumByCurrency(rows, (r) => r.total, (r) => r.currency)
 
 /** Business-timezone YYYY-MM for a purchase timestamp. */
 function purchaseMonthKey(value: unknown): string {
@@ -15,7 +19,7 @@ function purchaseMonthKey(value: unknown): string {
 
 export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; local: boolean }) {
   const historyRef = useRef<HTMLDivElement>(null)
-  const { t, fmtMoney, fmtNum } = useI18n()
+  const { t, fmtMoney, fmtTotals, fmtNum } = useI18n()
   const [groupBy, setGroupBy] = useState<PurchaseHistoryGrouping>('none')
   /** Empty = all months; otherwise YYYY-MM in the business timezone. */
   const [month, setMonth] = useState(() => localDate().slice(0, 7))
@@ -92,17 +96,17 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
           } else if (key === 'qty' || key === 'rquantity') {
             values.push(fmtNum(Number(row[key])))
           } else if (key === 'price' || key === 'total') {
-            values.push(fmtMoney(Number(row[key])))
+            values.push(fmtMoney(Number(row[key]), row.currency))
           }
           return values.some((value) => value.toLowerCase().includes(query))
         })
       })
-      return { ...group, rows, total: rows.reduce((sum, row) => sum + row.total, 0) }
+      return { ...group, rows, totals: totalsOf(rows) }
     }).filter((group) => group.rows.length > 0)
     return {
       groups,
       count: groups.reduce((count, group) => count + group.rows.length, 0),
-      total: groups.reduce((sum, group) => sum + group.total, 0),
+      totals: totalsOf(groups.flatMap((group) => group.rows)),
     }
   }, [history, filters, month, fmtMoney, fmtNum])
 
@@ -112,8 +116,8 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
     { key: 'product', label: t('purch.product'), sortable: true },
     { key: 'qty', label: t('purch.qty'), align: 'right', sortable: true, render: (r) => fmtNum(r.qty) },
     { key: 'unit', label: t('purch.unit'), sortable: true },
-    { key: 'price', label: t('purch.unitPrice'), align: 'right', sortable: true, render: (r) => fmtMoney(r.price) },
-    { key: 'total', label: t('checkout.total'), align: 'right', sortable: true, render: (r) => fmtMoney(r.total) },
+    { key: 'price', label: t('purch.unitPrice'), align: 'right', sortable: true, render: (r) => fmtMoney(r.price, r.currency) },
+    { key: 'total', label: t('checkout.total'), align: 'right', sortable: true, render: (r) => fmtMoney(r.total, r.currency) },
     { key: 'account', label: t('purch.colAccount'), sortable: true },
     { key: 'payment', label: t('pay.method'), sortable: true },
     { key: 'username', label: t('purch.purchasedBy'), sortable: true },
@@ -173,7 +177,7 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
             <strong>{selected.product}</strong>
             {' · '}{fmtDateTime(selected.date)}
             {' · '}{fmtNum(selected.qty)} {selected.unit}
-            {' · '}{fmtMoney(selected.total)}
+            {' · '}{fmtMoney(selected.total, selected.currency)}
             {' · '}{t('purch.colAccount')}: <strong>{selected.account || '—'}</strong>
           </p>
           {accounts.length === 0 ? (
@@ -208,7 +212,7 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
         <div ref={historyRef}>
           <Stats items={[
             { label: t('purch.historyLines'), value: fmtNum(displayed.count) },
-            { label: t('checkout.total'), value: fmtMoney(displayed.total) },
+            { label: t('checkout.total'), value: fmtTotals(displayed.totals) },
           ]} />
           <p className="muted">{t('purch.filterHint')} {t('purch.clickToChange')}</p>
           {!displayed.count && (
@@ -224,7 +228,7 @@ export function PurchasingHistoryPanel({ auth, local }: { auth: AuthContext; loc
                     : group.weekStart
                       ? `${fmtDateOnly(group.weekStart)} - ${fmtDateOnly(addDays(group.weekStart, 6))}`
                       : t('purch.unknownWeek')}
-                  {' - '}{fmtMoney(group.total)}
+                  {' - '}{fmtTotals(group.totals)}
                 </h3>
               )}
               <DataTable

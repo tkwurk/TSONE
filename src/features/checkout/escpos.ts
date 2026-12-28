@@ -1,4 +1,4 @@
-import { getCurrency, lineTotal } from '@/lib/currency'
+import { currencyOf, lineTotal } from '@/lib/currency'
 import { businessTimeZone } from '@/lib/dates'
 import type { Receipt } from './hooks/useLastReceipt'
 
@@ -30,8 +30,8 @@ export const DRAWER_KICK = [ESC, 0x70, 0x00, 0x32, 0xff, ESC, 0x70, 0x01, 0x32, 
 const bytesOf = (s: string) =>
   Array.from(s.normalize('NFKD').replace(/[^\x20-\x7e]/g, '')).map((c) => c.charCodeAt(0))
 
-const fmt = (n: number) => {
-  const digits = getCurrency().decimals
+const fmtIn = (currency?: string) => (n: number) => {
+  const digits = currencyOf(currency).decimals
   return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
@@ -42,6 +42,7 @@ function pair(left: string, right: string, width: number): string {
 
 export function buildReceiptBytes(r: Receipt, labels: Record<string, string>): number[] {
   const w = printerWidth()
+  const fmt = fmtIn(r.currency)
   const out: number[] = [ESC, 0x40]
   const text = (s: string) => out.push(...bytesOf(s), 0x0a)
   const align = (a: 0 | 1) => out.push(ESC, 0x61, a)
@@ -59,7 +60,7 @@ export function buildReceiptBytes(r: Receipt, labels: Record<string, string>): n
   rule()
   for (const i of r.items) {
     text(i.name)
-    text(pair(`  ${i.qty} x ${fmt(i.price)}`, fmt(lineTotal(i.price, i.qty)), w))
+    text(pair(`  ${i.qty} x ${fmt(i.price)}`, fmt(lineTotal(i.price, i.qty, r.currency)), w))
   }
   rule()
   if ((r.discount ?? 0) > 0) {
@@ -67,7 +68,7 @@ export function buildReceiptBytes(r: Receipt, labels: Record<string, string>): n
     text(pair(labels.discount, '-' + fmt(r.discount ?? 0), w))
   }
   bold(true)
-  text(pair(labels.total, fmt(r.total), w))
+  text(pair(labels.total + (r.currency ? ` (${r.currency})` : ''), fmt(r.total), w))
   bold(false)
   if (r.paymentSplits?.length) r.paymentSplits.forEach((s) => text(pair(s.method, fmt(s.amount), w)))
   else text(pair(labels.payment, r.payment, w))

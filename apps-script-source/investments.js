@@ -290,7 +290,8 @@ function recordInvestmentSecure(params) {
  * Investment transactions report source. Reads investment purchases from the
  * Purchases sheet (rows flagged Is Investment = Y) so the Investment tab can show
  * and group them. Returns one object per line with date (yyyy-MM-dd), supplier,
- * product, category (product group), qty, price, total, account and outlet.
+ * product, category (product group), qty, price, total, account, outlet and
+ * currency ('' = the main currency).
  */
 function getInvestmentTransactions() {
   try {
@@ -313,6 +314,7 @@ function getInvestmentTransactions() {
     var totalIdx = col(/^total$|amount/i);
     var accountIdx = col(/^account$/i);
     var outletIdx = col(/outlet/i);
+    var currencyIdx = currencyColIndex_(headers);
 
     var out = [];
     for (var i = 1; i < data.length; i++) {
@@ -327,7 +329,8 @@ function getInvestmentTransactions() {
         price: priceIdx >= 0 ? (Number(row[priceIdx]) || 0) : 0,
         total: totalIdx >= 0 ? (Number(row[totalIdx]) || 0) : 0,
         account: accountIdx >= 0 ? (row[accountIdx] || '') : '',
-        outlet: outletIdx >= 0 ? (row[outletIdx] || '') : ''
+        outlet: outletIdx >= 0 ? (row[outletIdx] || '') : '',
+        currency: rowCurrency_(row, currencyIdx)
       });
     }
     return out;

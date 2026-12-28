@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Select, Stats, TextInput } from '@/components/ui'
 import type { Column } from '@/components/ui/DataTable'
 import { useI18n } from '@/i18n'
 import { addDays, fmtDateTime, fmtTimeOnly, localDate } from '@/lib/dates'
-import { getShiftHistory, type ShiftReportDetail } from '../api'
+import { cashOf, getShiftHistory, hasCashDifference, type ShiftReportDetail } from '../api'
 import { ShiftReportDetails } from './ShiftReportDetails'
 
 type Row = ShiftReportDetail & Record<string, unknown>
@@ -43,7 +43,12 @@ export function ShiftHistory({ auth }: { auth: AuthContext }) {
     load()
   }, [load])
 
-  const signedMoney = useCallback((n: number) => `${n > 0 ? '+' : ''}${fmtMoney(n)}`, [fmtMoney])
+  const signedMoney = useCallback((n: number, currency?: string) => `${n > 0 ? '+' : ''}${fmtMoney(n, currency)}`, [fmtMoney])
+  /** One amount per currency counted. */
+  const amounts = useCallback(
+    (r: Row, k: 'expectedCash' | 'countedCash') => cashOf(r).map((c) => fmtMoney(c[k], c.currency)).join(' + '),
+    [fmtMoney],
+  )
 
   const visible = useMemo(() => {
     // Text a column shows, used for the column filters.
@@ -52,9 +57,9 @@ export function ShiftHistory({ auth }: { auth: AuthContext }) {
       submittedAt: (r) => fmtDateTime(r.submittedAt),
       submittedBy: (r) => r.submittedBy,
       handedTo: (r) => r.handedTo,
-      expectedCash: (r) => `${fmtMoney(r.expectedCash)} ${r.expectedCash}`,
-      countedCash: (r) => `${fmtMoney(r.countedCash)} ${r.countedCash}`,
-      cashVariance: (r) => `${signedMoney(r.cashVariance)} ${r.cashVariance}`,
+      expectedCash: (r) => `${amounts(r, 'expectedCash')} ${cashOf(r).map((c) => c.expectedCash).join(' ')}`,
+      countedCash: (r) => `${amounts(r, 'countedCash')} ${cashOf(r).map((c) => c.countedCash).join(' ')}`,
+      cashVariance: (r) => cashOf(r).map((c) => `${signedMoney(c.cashVariance, c.currency)} ${c.cashVariance}`).join(' '),
       kitchen: (r) => `${r.kitchenMismatches.length} ${r.kitchenMismatches.map((m) => m.name).join(' ')}`,
       notes: (r) => r.notes,
     }
@@ -62,14 +67,14 @@ export function ShiftHistory({ auth }: { auth: AuthContext }) {
       .map(([k, v]) => [k, v.trim().toLowerCase()] as const)
       .filter(([, v]) => v)
     return rows.filter((r) => {
-      const cashDiff = r.cashVariance !== 0
+      const cashDiff = hasCashDifference(r)
       const kitchenDiff = r.kitchenMismatches.length > 0
       if (show === 'cash' && !cashDiff) return false
       if (show === 'kitchen' && !kitchenDiff) return false
       if (show === 'any' && !cashDiff && !kitchenDiff) return false
       return active.every(([k, q]) => (shown[k]?.(r) ?? '').toLowerCase().includes(q))
     })
-  }, [rows, filters, show, signedMoney, fmtMoney])
+  }, [rows, filters, show, signedMoney, amounts])
 
   const selected = rows.find((r) => r.reportId === selectedId) ?? null
 
@@ -92,14 +97,19 @@ export function ShiftHistory({ auth }: { auth: AuthContext }) {
     },
     { key: 'submittedBy', label: t('shift.submittedBy'), sortable: true },
     { key: 'handedTo', label: t('shift.handedTo'), sortable: true },
-    { key: 'expectedCash', label: t('shift.expectedCash'), align: 'right', sortable: true, render: (r) => fmtMoney(r.expectedCash) },
-    { key: 'countedCash', label: t('shift.countedCash'), align: 'right', sortable: true, render: (r) => fmtMoney(r.countedCash) },
+    { key: 'expectedCash', label: t('shift.expectedCash'), align: 'right', sortable: true, render: (r) => amounts(r, 'expectedCash') },
+    { key: 'countedCash', label: t('shift.countedCash'), align: 'right', sortable: true, render: (r) => amounts(r, 'countedCash') },
     {
       key: 'cashVariance',
       label: t('shift.variance'),
       align: 'right',
       sortable: true,
-      render: (r) => <Badge tone={r.cashVariance === 0 ? 'ok' : 'bad'}>{signedMoney(r.cashVariance)}</Badge>,
+      render: (r) =>
+        cashOf(r).map((c) => (
+          <Fragment key={c.currency}>
+            <Badge tone={c.cashVariance === 0 ? 'ok' : 'bad'}>{signedMoney(c.cashVariance, c.currency)}</Badge>{' '}
+          </Fragment>
+        )),
     },
     {
       key: 'kitchen',
@@ -155,7 +165,7 @@ export function ShiftHistory({ auth }: { auth: AuthContext }) {
       <Stats
         items={[
           { label: t('shift.reports'), value: fmtNum(visible.length) },
-          { label: t('shift.withCashDiff'), value: fmtNum(visible.filter((r) => r.cashVariance !== 0).length) },
+          { label: t('shift.withCashDiff'), value: fmtNum(visible.filter(hasCashDifference).length) },
           { label: t('shift.withKitchenDiff'), value: fmtNum(visible.filter((r) => r.kitchenMismatches.length).length) },
         ]}
       />

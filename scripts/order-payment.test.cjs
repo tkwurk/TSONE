@@ -63,6 +63,8 @@ function setup({ orders, expenses, permission = true } = {}) {
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [TODAY])) } },
   })
   vm.runInContext(src('repo.gs'), ctx, { filename: 'repo.gs' })
+  vm.runInContext(src('currency.gs'), ctx, { filename: 'currency.gs' })
+  Object.assign(ctx, { outletCurrency_: () => ({ code: 'IDR', decimals: 0, defined: true }), extraCurrenciesOn_: () => false }) // a rupiah outlet
   vm.runInContext(src('salesWorker.gs'), ctx, { filename: 'salesWorker.gs' })
   ctx.Repo.adapter = {
     getHeaders: (name) => (store[name] ? store[name][0] : []),

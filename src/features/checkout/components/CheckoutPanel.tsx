@@ -8,7 +8,7 @@ import { getCurrency, lineTotal, priceStep } from '@/lib/currency'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { useCart } from '../hooks/useCart'
 import { useParkedOrders } from '../hooks/useParkedOrders'
-import { useLastReceipt } from '../hooks/useLastReceipt'
+import { useLastReceipt, type Receipt } from '../hooks/useLastReceipt'
 import { ReceiptModal } from './ReceiptModal'
 import { PaymentScreen } from './PaymentScreen'
 import { NumberEntry } from './NumberEntry'
@@ -19,12 +19,16 @@ import {
   missedItems,
   orderNumberOf,
   productCategory,
+  productCode,
+  productCurrency,
   productNavCategory,
   productImage,
   productKey,
   productPrice,
   productSupplier,
   productType,
+  sellableItems,
+  totalsOf,
   type PaymentDecision,
   type PaymentMethod,
 } from '../types'
@@ -42,9 +46,7 @@ type Step = 'cart' | 'payment'
  * session and is sent as _authContext, matching the saveOrderSecure contract.
  */
 export function CheckoutPanel({ session }: { session: Session }) {
-  const { t, fmtMoney } = useI18n()
-  const pStep = priceStep()
-  const pStepLabel = pStep >= 1000 ? `${pStep / 1000}k` : pStep
+  const { t, fmtMoney, fmtTotals } = useI18n()
   const configured = Boolean(apiConfig.appsScriptUrl)
   const cart = useCart()
 
@@ -64,6 +66,8 @@ export function CheckoutPanel({ session }: { session: Session }) {
   const [showReceipt, setShowReceipt] = useState(false)
   const [autoPrint, setAutoPrint] = useState(() => isAutoPrintEnabled(session.outlet))
   const [submitting, setSubmitting] = useState(false)
+  // Receipts of the cart being paid, when it needs one payment per currency.
+  const [paidReceipts, setPaidReceipts] = useState<Receipt[]>([])
 
   // Cart panel = dialog: focus moves in on open, Tab is trapped, Esc closes,
   // focus returns to the 🛒 trigger. Not closable mid-submit.
@@ -173,6 +177,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
   const onProceed = useCallback(async () => {
     if (!cart.items.length) return setMessage({ tone: 'error', text: t('checkout.cartEmptyError') })
     setMessage(null)
+    setPaidReceipts([])
     setCartOpen(true)
     setStep('payment')
     if (!methods.length) {
@@ -185,12 +190,21 @@ export function CheckoutPanel({ session }: { session: Session }) {
     }
   }, [cart.items.length, methods.length, auth, t])
 
+  // Each currency is paid as its own order, one after the other.
+  const payGroup = cart.totals[0]
+  const payItems = useMemo(
+    () => sellableItems(cart.items).filter((i) => (i.currency ?? '') === (payGroup?.currency ?? '')),
+    [cart.items, payGroup?.currency],
+  )
+
   // Payment confirmed → save order, record discount expense, remember + auto-print receipt.
   const onConfirmPayment = useCallback(
     async (decision: PaymentDecision) => {
       setSubmitting(true)
       setMessage(null)
-      const res = await submitCheckout(cart.items, decision, auth)
+      const currency = payItems[0]?.currency
+      const more = cart.totals.length > 1
+      const res = await submitCheckout(payItems, decision, auth)
       setSubmitting(false)
       if (!res.success) {
         setMessage({ tone: 'error', text: res.error ?? t('checkout.failed') })
@@ -199,14 +213,15 @@ export function CheckoutPanel({ session }: { session: Session }) {
       const num = orderNumberOf(res.data)
       if (decision.discount > 0) {
         // Mirrors the original: discount recorded as an expense, non-blocking.
-        recordDiscountExpense(decision.discount, decision.payment, num ?? '', auth).catch(() => undefined)
+        recordDiscountExpense(decision.discount, decision.payment, num ?? '', auth, currency).catch(() => undefined)
       }
       // Mirrors submitOrderDirectly(): sold-out lines go to Missed Orders (non-blocking).
       const missed = missedItems(cart.items)
       if (missed.length) saveMissedOrders(missed, num ?? '', auth).catch(() => undefined)
-      remember({
+      const paid: Receipt = {
         orderNumber: num ?? '—',
-        items: cart.items.filter((i) => !i.isSoldOut).map((i) => ({ ...i })),
+        items: payItems.map((i) => ({ ...i })),
+        currency,
         payment: decision.payment,
         total: decision.total,
         subtotal: decision.subtotal,
@@ -218,19 +233,26 @@ export function CheckoutPanel({ session }: { session: Session }) {
         operator: session.username,
         outlet,
         at: new Date().toISOString(),
-      })
-      cart.clear()
-      setStep('cart')
+      }
+      remember(paidReceipts.length ? { ...paid, earlier: paidReceipts } : paid)
+      if (more) {
+        setPaidReceipts([...paidReceipts, paid])
+        cart.removeLines([...payItems, ...missed].map((i) => i.key))
+      } else {
+        setPaidReceipts([])
+        cart.clear()
+        setStep('cart')
+      }
       const changeNote =
-        decision.changeAmount && decision.changeAmount > 0 ? ` · ${t('pay.change')}: ${fmtMoney(decision.changeAmount)}` : ''
+        decision.changeAmount && decision.changeAmount > 0 ? ` · ${t('pay.change')}: ${fmtMoney(decision.changeAmount, currency)}` : ''
       const missedNote = missed.length ? ` · ${missed.length} ${t('cart.missedNote')}` : ''
-      setMessage({ tone: 'info', text: t('checkout.submitted') + (num ? ` — ${num}` : '') + changeNote + missedNote })
+      setMessage({ tone: 'info', text: t('checkout.submitted') + (num ? ` — ${num}` : '') + changeNote + missedNote + (more ? ` · ${t('pay.nextCurrency')}` : '') })
       // Auto-print (per-outlet setting, same key as the original app).
       if (autoPrint) setShowReceipt(true)
       // Mirrors the original: refresh kitchen alerts after a sale.
       recook.refresh()
     },
-    [cart, auth, t, remember, session.username, outlet, autoPrint, fmtMoney, recook],
+    [cart, payItems, paidReceipts, auth, t, remember, session.username, outlet, autoPrint, fmtMoney, recook],
   )
 
   const onAddCustom = useCallback(() => {
@@ -431,7 +453,10 @@ export function CheckoutPanel({ session }: { session: Session }) {
                   const leftover = cart.isLeftover(key)
                   const qtyKey = leftover ? key + '::leftover' : key
                   const qty = cart.qtyOf(qtyKey)
-                  const base = { key, name, price, category, navCategory }
+                  const currency = productCurrency(p)
+                  const base = { key, name, price, currency, code: productCode(p), category, navCategory }
+                  const pStep = priceStep(currency)
+                  const pStepLabel = pStep >= 1000 ? `${pStep / 1000}k` : pStep
                   const linePrice = cart.priceOf(qtyKey) ?? price
                   return (
                     <div
@@ -456,7 +481,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
                       </div>
                       <span className="menu-tile__name">{name}</span>
                       <span className="menu-tile__price">
-                        {leftover ? t('cart.leftoverFree') : fmtMoney(isVar ? linePrice : price)}
+                        {leftover ? t('cart.leftoverFree') : fmtMoney(isVar ? linePrice : price, currency)}
                       </span>
 
                       {isVar ? (
@@ -478,6 +503,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
                           </div>
                           <NumberEntry
                             kind="price"
+                            currency={currency}
                             value={linePrice}
                             onChange={(v) => cart.setVariablePrice(base, v)}
                             label={`${t('variable.price')} — ${name}`}
@@ -510,7 +536,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
                               onClick={() =>
                                 cart.add(
                                   leftover
-                                    ? { key: key + '::leftover', name, price: 0, category, navCategory, isLeftover: true, originalPrice: price }
+                                    ? { ...base, key: key + '::leftover', price: 0, isLeftover: true, originalPrice: price }
                                     : base
                                 )
                               }
@@ -582,8 +608,17 @@ export function CheckoutPanel({ session }: { session: Session }) {
           inert={!cartOpen}
         >
           {step === 'payment' ? (
+            <>
+            {cart.totals.length > 1 && (
+              <Notice tone="info">
+                {t('pay.perCurrency')} {fmtTotals(cart.totals)}
+              </Notice>
+            )}
+            {message && <Notice tone={message.tone}>{message.text}</Notice>}
             <PaymentScreen
-              items={cart.items}
+              key={payGroup?.currency ?? ''}
+              items={payItems}
+              currency={payItems[0]?.currency}
               methods={methods}
               loadingMethods={loadingMethods}
               methodsError={methodsError}
@@ -591,6 +626,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
               onConfirm={onConfirmPayment}
               onBack={() => setStep('cart')}
             />
+            </>
           ) : (
             <>
           <div className="pos__cart-head">
@@ -639,13 +675,14 @@ export function CheckoutPanel({ session }: { session: Session }) {
                         ×
                         <NumberEntry
                           kind="price"
+                          currency={i.currency}
                           value={i.price}
                           onChange={(v) => cart.setVariablePrice(i, v)}
                           label={`${t('variable.price')} — ${i.name}`}
                         />
                       </>
                     )}
-                    <span className="muted cart-line__amt">{fmtMoney(lineTotal(i.price, i.qty))}</span>
+                    <span className="muted cart-line__amt">{fmtMoney(lineTotal(i.price, i.qty, i.currency), i.currency)}</span>
                     <button
                       type="button"
                       className={'soldout-btn' + (i.isSoldOut ? ' soldout-btn--active' : '')}
@@ -664,7 +701,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
           {onlySoldOut && <p className="muted">{t('checkout.soldOutOnlyHint')}</p>}
           <div className="checkout-total">
             <span>{t('checkout.total')}</span>
-            <span>{fmtMoney(cart.total)}</span>
+            <span>{fmtTotals(cart.totals)}</span>
           </div>
 
           <div className="actions">
@@ -747,7 +784,7 @@ export function CheckoutPanel({ session }: { session: Session }) {
                     <li key={o.id}>
                       <span className="name">
                         <strong>{o.identifier || '—'}</strong>
-                        <span className="muted"> · {o.items.reduce((s, i) => s + i.qty, 0)} · {fmtMoney(o.total)}</span>
+                        <span className="muted"> · {o.items.reduce((s, i) => s + i.qty, 0)} · {fmtTotals(totalsOf(o.items))}</span>
                       </span>
                       <span className="qty">
                         <Button onClick={() => onRetrieve(o.id)}>{t('checkout.retrieve')}</Button>

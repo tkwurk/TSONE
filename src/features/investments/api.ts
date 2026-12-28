@@ -12,6 +12,8 @@ export interface InvestmentTx {
   total: number
   account: string
   outlet: string
+  /** Blank = the main currency. */
+  currency?: string
 }
 
 export async function fetchInvestmentAccounts(): Promise<Account[]> {
@@ -30,13 +32,14 @@ export async function fetchInvestmentTransactions(): Promise<InvestmentTx[]> {
  * the row as capital so P&L / cash-in-hand exclude it.
  */
 export const recordInvestment = (
-  p: { detail: string; qty: number; unitPrice: number; account: string; payment: string },
+  p: { detail: string; qty: number; unitPrice: number; account: string; payment: string; currency?: string },
   auth: AuthContext,
 ) =>
   recordPurchase(
     {
       account: p.account,
       payment: p.payment,
+      currency: p.currency,
       items: [
         {
           key: 'inv',

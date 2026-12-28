@@ -32,6 +32,7 @@ function getOrdersForAdmin(params) {
 
     const ordersData = ordersSheet.getDataRange().getValues();
     const headers = ordersData[0];
+    const currencyCol = currencyColIndex_(headers);
     
     Logger.log("getOrdersForAdmin: Found headers:", headers);
     Logger.log("getOrdersForAdmin: Total rows in sheet:", ordersData.length);
@@ -190,7 +191,8 @@ function getOrdersForAdmin(params) {
         payment: row[colIndices.paymentMethod] || '',
         orderNumber: row[colIndices.orderNumber] || '',
         category: row[colIndices.category] || '',
-        productCode: row[colIndices.productCode] || ''
+        productCode: row[colIndices.productCode] || '',
+        currency: rowCurrency_(row, currencyCol)
       });
       
       // Log successful addition for first few rows
@@ -602,6 +604,9 @@ function bulkUpdateOrders(params) {
     var COL_TOTAL = 7;     // G
     var COL_ORDER_NUMBER = 2; // B
 
+    var width = Math.max(ordersSheet.getLastColumn(), COL_TOTAL);
+    var currencyCol = currencyColIndex_(ordersSheet.getRange(1, 1, 1, width).getValues()[0]);
+
     var updated = 0;
     var errors = [];
     var depositsToUpdate = []; // Track deposit updates
@@ -613,7 +618,7 @@ function bulkUpdateOrders(params) {
         var row = ch.rowIndex;
         if (row < 2) continue;
 
-        var before = ordersSheet.getRange(row, 1, 1, COL_TOTAL).getValues()[0];
+        var before = ordersSheet.getRange(row, 1, 1, width).getValues()[0];
         var orderNumber = before[COL_ORDER_NUMBER - 1];
         var payment = before[COL_PAYMENT - 1];
 
@@ -636,7 +641,7 @@ function bulkUpdateOrders(params) {
             orderNumber: String(orderNumber || '').trim(),
             payment: payment,
             oldAmount: Number(before[COL_TOTAL - 1]) || 0,
-            newAmount: moneyLineTotal_(newQty, newPrice)
+            newAmount: moneyLineTotal_(newQty, newPrice, rowCurrency_(before, currencyCol))
           });
         }
         updated++;

@@ -6,6 +6,7 @@
  * first, with running cash in hand) and adds every total the screen shows, so
  * the client only displays numbers:
  *   daily net = sales (free orders excluded) − cash expenses − cash purchases − deposits
+ *               + cash exchanged (below 0 when this currency was given away)
  *   per month: summed columns, net, and cash in hand at the month's last day
  *   all time:  summed columns, net, and current cash in hand
  * Served by ReportingWorker.dailyCash (event cash.daily.requested).
@@ -13,7 +14,7 @@
 
 var CASH_DAILY_SUM_FIELDS_ = [
   'totalSales', 'cashSales', 'cashExpenses', 'deductibleExpenses',
-  'cashPurchases', 'deposits', 'depositsQris', 'depositsTransfer'
+  'cashPurchases', 'deposits', 'depositsQris', 'depositsTransfer', 'cashExchanged'
 ];
 
 /** Pure. `days` = getDailyCashSummary rows, newest first. */
@@ -27,7 +28,7 @@ function buildDailyCashReport_(days) {
   });
 
   var netOf = function (r) {
-    return (r.totalSales || 0) - freeSalesTotal_(r.salesByPaymentMethod) - (r.cashExpenses || 0) - (r.cashPurchases || 0) - (r.deposits || 0);
+    return (r.totalSales || 0) - freeSalesTotal_(r.salesByPaymentMethod) - (r.cashExpenses || 0) - (r.cashPurchases || 0) - (r.deposits || 0) + (r.cashExchanged || 0);
   };
   var blank = function () {
     var s = { salesByPaymentMethod: {}, depositsByPaymentMethod: {} };

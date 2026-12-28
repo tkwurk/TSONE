@@ -61,6 +61,8 @@ function setup(sheets = makeSheets(), opts = {}) {
       count(name(c), end - start)
       return { headers: s[0].slice(), rows: s.slice(1 + start, 1 + end).map((r) => toObj(s[0], r)), totalRows: total }
     },
+    readHeaders(c) { return (sheets[name(c)] || [[]])[0].slice() },
+    ensureColumn(c, h) { const s = sheets[name(c)]; if (!s[0].includes(h)) s[0].push(h); return s[0].indexOf(h) },
     ensureTable(c, headers) { if (!sheets[name(c)] || !sheets[name(c)].length) sheets[name(c)] = [headers.slice()] },
     replaceRows(c, objs) { const s = sheets[name(c)]; sheets[name(c)] = [s[0], ...objs.map((o) => s[0].map((h) => (o[h] == null ? '' : o[h])))] },
     appendObjects(c, o) { const s = sheets[name(c)]; s.push(s[0].map((h) => (o[h] == null ? '' : o[h]))) },
@@ -81,6 +83,8 @@ function setup(sheets = makeSheets(), opts = {}) {
     isInvestmentPurchaseRow_: () => false,
   })
   vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'splitPayments.js'), 'utf8'), ctx, { filename: 'splitPayments.js' })
+  vm.runInContext(src('currency.gs'), ctx, { filename: 'currency.gs' })
+  Object.assign(ctx, { outletCurrency_: () => ({ code: 'IDR', decimals: 0, defined: true }), extraCurrenciesOn_: () => false }) // a rupiah outlet
   vm.runInContext(src('cashManagement.js'), ctx, { filename: 'cashManagement.js' })
   vm.runInContext(src('cashDailyReport.js'), ctx, { filename: 'cashDailyReport.js' })
   vm.runInContext(src('cashWarehouse.js'), ctx, { filename: 'cashWarehouse.js' })

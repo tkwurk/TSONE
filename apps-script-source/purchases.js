@@ -96,6 +96,8 @@ function recordPurchase(purchase) {
       if (!item || typeof item !== 'object') throw new Error('Invalid purchase item.');
       if (item.isMisc === true) validateMiscPurchaseItem_(item);
     });
+    // One purchase = one currency ('' = main); refused when the outlet does not accept it.
+    const currency = storedCurrency_(purchase.currency);
     const isInvestment = purchaseAccountType_(purchase.account).toLowerCase() === 'investment';
 
     const rows = [];
@@ -111,7 +113,7 @@ function recordPurchase(purchase) {
         item.category || "",
         item.buyUnit || "",
         item.buyUnitSize || "",
-        moneyLineTotal_(item.qty, item.price),
+        moneyLineTotal_(item.qty, item.price, currency),
         purchase.account || "",
         purchaseOutlet,
         purchase.username || session.username || "",
@@ -155,7 +157,7 @@ function recordPurchase(purchase) {
         row[sourceIdx] = '';
         return row;
       });
-      Repo.appendRows('PURCHASES', completeRows);
+      Repo.appendRows('PURCHASES', withCurrency_('PURCHASES', completeRows, currency));
       if (idemKey) putIdempotentResult_(idemKey, { purchaseId: purchaseId }, 600);
     } finally {
       lock.releaseLock();

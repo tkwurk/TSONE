@@ -66,8 +66,8 @@ Data (Google Sheets today)            → swappable for Firestore / Postgres lat
 | Sales Worker | Checkout/transaction persistence (delegates to `saveOrderSecure`); switching a today's Cash order to another payment method (with its auto-deposits and discount expense) | Stock, reporting, validation |
 | Inventory Worker | Stock ledger + restock; the supplier list (`Suppliers`: contact details, active flag) that feeds the product form; moving a purchase line to another Expense/Investment account | Sales pricing, reporting |
 | Reporting Worker | Report/summary generation; derived report tables kept incrementally (`DailyCashWarehouse`, `WarehouseState` — see `cashWarehouse.js`) | Writing transactional data |
-| Shift Worker | Shift handover reports (`ShiftReports`): expected vs counted cash, kitchen confirmation | Stock, sales, pricing |
-| Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`); the outlet's fixed main currency and time zone (`OutletSettings`, read-only after creation) | Touching the current outlet's data, binding scripts or deploying |
+| Shift Worker | Shift handover reports (`ShiftReports`): expected vs counted cash, kitchen confirmation; cash exchanged for another currency (`CashExchanges`) | Stock, sales, pricing |
+| Setup Worker | New-outlet spreadsheet creation (admin only) via `Repo.createStore`: tabs, header rows, starter admin/payment methods/accounts; the outlet registry (`OutletRegistry`); the outlet's fixed main currency and time zone (`OutletSettings`, read-only after creation) and its list of extra currencies | Touching the current outlet's data, binding scripts or deploying |
 | Notification Worker | Push subscriptions (`PushSubscriptions`) and push delivery via FCM | Deciding business events; must never throw into the caller |
 | Reflection Agent | Validation, compliance, reconciliation | Mutating business data |
 | Error Handler | Logging, retry, alerting | Business decisions |
@@ -81,11 +81,11 @@ New capability = a new `eventType` routed by the Orchestrator to a Worker that
 calls `Repo`. Known events include `checkout.completed`, `stock.updated`,
 `stock.report.requested`, `stock.history.status.requested`,
 `stock.history.schedule.requested`, `consumption.closing.requested`,
-`consumption.recorded`, `consumption.history.requested`, `shift.report.requested`, `shift.report.submitted`, `shift.history.requested`,
+`consumption.recorded`, `consumption.history.requested`, `shift.report.requested`, `shift.report.submitted`, `shift.history.requested`, `cash.exchanged`, `cash.exchange.history.requested`,
 `push.subscribed`, `push.unsubscribed`, `push.test.requested`,
 `cooking.audit.requested`, `cash.daily.requested`,
 `report.requested`, `purchase.recorded`, `outlet.setup.requested`,
-`outlet.registry.requested`, `outlet.registered`, `outlet.settings.requested`, `supplier.list.requested`,
+`outlet.registry.requested`, `outlet.registered`, `outlet.settings.requested`, `outlet.currencies.changed`, `supplier.list.requested`,
 `supplier.saved`, `purchase.account.changed`, and `order.payment.changed`.
 Keep the `// Copilot:` intent comment above each worker method.
 
@@ -153,6 +153,28 @@ them up in the People/roles sheet, and enforces `requirePermission_` before acti
 - Client: `src/lib/currency.ts` (`roundMoney`, `lineTotal`, `cleanSum`) and
   `useI18n()` (`fmtMoney`, `fmtAmount`, `moneySymbol`). Never hard-code "Rp", 1000
   steps or whole-number amounts. The currency loads before any amount is shown.
+
+### Extra currencies
+- Available at every outlet (`EXTRA_CURRENCIES_READY` in `currency.gs`), used only where
+  an admin lists some. An outlet that lists none **MUST** keep saving the same rows and
+  showing the same figures and screens as without the feature. Every new cash count,
+  report or email MUST keep currencies apart.
+- An admin lists extra currencies (`EXTRA_CURRENCIES` in `OutletSettings`); a product may
+  be priced in one (`Products.CURRENCY`). Money rows carry a `Currency` column
+  (`withCurrency_`). Blank always means the main currency.
+- There is **no exchange rate**: never convert, and never add amounts in different
+  currencies (`sumByCurrency`, `fmtTotals` on the client).
+- Sales summary (`getSalesSummaryByDate`), P&L (`getPnLBundle`), Cash position
+  (`getCashSummary`) and Daily cash (`cash.daily.requested`) return the main currency
+  on top and the others in `currencies`; `DailyCashWarehouse` has one row per
+  day, outlet and currency. Shift handover counts each currency
+  separately (`ShiftReports.Other Cash`, JSON).
+- One purchase (expense or investment) = one currency, chosen when it is entered. A
+  product priced in another currency needs its price typed; it is never converted.
+- Changing notes into another currency (Deposits ▸ Exchange cash, `CashExchanges`) saves both
+  amounts as counted, never a rate. `cashExchangeMoves_` adds them to every cash-in-hand figure.
+- One order = one currency. A mixed cart is paid and saved as one order per currency.
+  The server decides the currency from the product (`resolveOrderCurrency_`).
 
 ## Dates & timezone (client rule)
 Each outlet has **one time zone**, chosen in the new-outlet wizard and stored in

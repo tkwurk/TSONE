@@ -21,6 +21,7 @@
  *   outlet.registry.requested → SetupWorker.listOutlets   (public read)
  *   outlet.registered         → SetupWorker.registerOutlet (admin, write via Repo)
  *   outlet.settings.requested → SetupWorker.getOutletSettings (any signed-in user, read)
+ *   outlet.currencies.changed → SetupWorker.saveExtraCurrencies (admin, write via Repo)
  *
  * Depends on existing globals: requireAdmin_, SHEETS, SHEET_HEADER_ROWS,
  * rowFromPerson_ (people.js), writeAuditLog_ (auditLog.js),
@@ -91,8 +92,57 @@ var SetupWorker = {
     return apiOk({
       currency: { code: currency.code, decimals: currency.decimals },
       timeZone: clock,
+      extraCurrencies: extraCurrencies_(),
+      extraCurrenciesReady: extraCurrenciesOn_(),
       final: currency.defined && definedTimeZone_() === clock
     }, 'OUTLET_SETTINGS_OK');
+  },
+
+  // Copilot: Save which extra currencies this outlet accepts (Admin ▸ Currencies).
+  // Admin only. Never touches the main currency. A currency still used by an active
+  // product cannot be removed. One settings row, written under a short lock. Audited.
+  saveExtraCurrencies: function (payload, ctx) {
+    var session = requireAdmin_(payload);
+    if (!extraCurrenciesOn_()) return apiFail('Extra currencies are not available yet.', 'CURRENCIES_OFF');
+    var main = outletCurrency_().code;
+    var codes = [];
+    var list = Array.isArray(payload.currencies) ? payload.currencies : [];
+    for (var i = 0; i < list.length; i++) {
+      var code = normalizeCurrencyCode_(list[i]);
+      if (!code) return apiFail('Unknown currency "' + list[i] + '".', 'CURRENCIES_INVALID');
+      if (code !== main && codes.indexOf(code) < 0) codes.push(code);
+    }
+
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return apiFail('Busy, please try again.', 'CURRENCIES_BUSY');
+    try {
+      var used = Repo.readRows('PRODUCTS').filter(function (p) {
+        var code = normalizeCurrencyCode_(InventoryWorker._fieldCI_(p, 'CURRENCY'));
+        return code && code !== main && codes.indexOf(code) < 0 && isProductActive_(InventoryWorker._fieldCI_(p, 'ACTIVE'));
+      })[0];
+      if (used) {
+        return apiFail('"' + InventoryWorker._fieldCI_(used, 'NAME') + '" is still priced in ' +
+          normalizeCurrencyCode_(InventoryWorker._fieldCI_(used, 'CURRENCY')) + '. Change or deactivate it first.', 'CURRENCIES_IN_USE');
+      }
+      Repo.ensureTable('OUTLET_SETTINGS', OUTLET_SETTINGS_HEADERS);
+      var table = Repo.readTable('OUTLET_SETTINGS');
+      var at = -1;
+      table.rows.forEach(function (r, i) {
+        if (String(r['Key'] || '').trim().toUpperCase() === EXTRA_CURRENCIES_KEY) at = i;
+      });
+      if (at >= 0) {
+        Repo.updateRange('OUTLET_SETTINGS', String.fromCharCode(65 + table.headers.indexOf('Value')) + (at + 2), [[codes.join(', ')]]);
+      } else {
+        Repo.appendObjects('OUTLET_SETTINGS', { 'Key': EXTRA_CURRENCIES_KEY, 'Value': codes.join(', ') });
+      }
+      try { CacheService.getScriptCache().remove('outlet_extra_currencies'); } catch (e) { /* expires by itself */ }
+    } finally {
+      lock.releaseLock();
+    }
+    try {
+      writeAuditLog_(session.username, 'CHANGE_EXTRA_CURRENCIES', codes.join(', ') || 'none', '', session.outlet);
+    } catch (e2) { /* audit is best effort */ }
+    return apiOk({ extraCurrencies: codes }, 'CURRENCIES_SAVED');
   },
 
   // Copilot: Public outlet list for the login screen and the deploy script: every

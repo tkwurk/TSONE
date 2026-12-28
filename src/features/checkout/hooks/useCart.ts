@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { cleanSum } from '@/lib/currency'
-import { cartTotal, sellableItems, type CartItem } from '../types'
+import { sellableItems, totalsOf, type CartItem } from '../types'
 
 const LEFTOVER_SUFFIX = '::leftover'
 
@@ -32,6 +32,11 @@ export function useCart() {
   }, [])
 
   const clear = useCallback(() => setItems([]), [])
+
+  /** Drop the lines of an order that was just paid; other currencies stay for the next payment. */
+  const removeLines = useCallback((keys: string[]) => {
+    setItems((prev) => prev.filter((p) => !keys.includes(p.key)))
+  }, [])
 
   /** Replace the whole cart (used when retrieving a parked order). */
   const load = useCallback((next: CartItem[]) => setItems(next.map((i) => ({ ...i }))), [])
@@ -96,11 +101,11 @@ export function useCart() {
       const i = prev.findIndex((p) => p.key === base.key)
       if (i >= 0) {
         const next = [...prev]
-        next[i] = { ...next[i], price: Math.max(0, cleanSum(next[i].price + delta)) }
+        next[i] = { ...next[i], price: Math.max(0, cleanSum(next[i].price + delta, next[i].currency)) }
         return next
       }
       // No line yet: start one at the smallest step so the adjusted price is kept.
-      return [...prev, { ...base, price: Math.max(0, cleanSum(base.price + delta)), qty: 0.1, isVariableQuantity: true }]
+      return [...prev, { ...base, price: Math.max(0, cleanSum(base.price + delta, base.currency)), qty: 0.1, isVariableQuantity: true }]
     })
   }, [])
 
@@ -123,7 +128,7 @@ export function useCart() {
     })
   }, [])
 
-  const total = useMemo(() => cartTotal(items), [items])
+  const totals = useMemo(() => totalsOf(sellableItems(items)), [items])
   const count = useMemo(() => roundQty(sellableItems(items).reduce((sum, i) => sum + i.qty, 0)), [items])
   const qtyOf = useCallback((key: string) => items.find((p) => p.key === key)?.qty ?? 0, [items])
   const priceOf = useCallback((key: string) => items.find((p) => p.key === key)?.price, [items])
@@ -134,6 +139,7 @@ export function useCart() {
     setQty,
     remove,
     clear,
+    removeLines,
     load,
     toggleSoldOut,
     toggleLeftover,
@@ -143,7 +149,7 @@ export function useCart() {
     adjustVariablePrice,
     setVariableQty,
     setVariablePrice,
-    total,
+    totals,
     count,
     qtyOf,
     priceOf,

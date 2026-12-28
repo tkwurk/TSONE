@@ -19,11 +19,21 @@ var ReportingWorker = {
   // cash purchases, deposits, daily net and running cash in hand, with monthly
   // subtotals and the all-time total. Reads the incremental DailyCashWarehouse
   // (only rows added since the last sync are read), not the full source sheets.
+  // The report is the main currency's; other currencies in use follow in
+  // `currencies`, each with the same shape. They are never added together.
   dailyCash: function (params, ctx) {
     var session = requirePermission_(params, 'deposits');
     var sync = CashWarehouse.sync();
     CashWarehouse.ensureNightlyTrigger();
-    var report = buildDailyCashReport_(CashWarehouse.dailyRows(session.outlet || ''));
+    var reportOf = function (code) {
+      return roundAmounts_(buildDailyCashReport_(CashWarehouse.dailyRows(session.outlet || '', code)), code);
+    };
+    var report = reportOf('');
+    report.currencies = CashWarehouse.currencies(session.outlet || '').map(function (code) {
+      var other = reportOf(code);
+      other.currency = code;
+      return other;
+    });
     report.stale = !sync.ok;
     report.outlet = session.outlet || '';
     report.today = typeof getAppDateKey_ === 'function' ? getAppDateKey_(new Date()) : '';
@@ -33,40 +43,60 @@ var ReportingWorker = {
   // Copilot: Cash that should be in the drawer for the current business day
   // (Shift Report "expected cash"): cash sales − cash expenses (cash discounts are
   // expenses) − cash purchases (investments excluded) − cash deposits ("Cash
-  // Deposit", the Daily Cash "Transfer dep." rule). Same per-row rules as the
+  // Deposit", the Daily Cash "Transfer dep." rule) + cash exchanged. Same per-row rules as the
   // Daily Cash report, read from its warehouse. The business day starts at the
   // cutoff hour (businessDay.js); before the cutoff it spans yesterday's and
   // today's calendar rows. Read-only helper for the Shift Worker.
-  cashInDrawer: function (outlet, now) {
+  // One currency at a time (blank = main); synced = result of a sync just done.
+  cashInDrawer: function (outlet, now, currency, synced) {
     now = now || new Date();
     var from = getBusinessDateKey(now);
-    return this._drawerCash_(outlet, from, CashWarehouse._dayKey_(now) || from);
+    return this._drawerCash_(outlet, from, CashWarehouse._dayKey_(now) || from, undefined, currency, synced);
+  },
+
+  // Copilot: The same drawer cash for each other currency: every extra currency the
+  // outlet accepts, plus any other with cash movements today. `active` = it moved
+  // today, so it must be counted at handover. [] while extra currencies are off.
+  otherCashInDrawer: function (outlet, now, main) {
+    if (!extraCurrenciesOn_()) return [];
+    var accepted = extraCurrencies_();
+    var codes = accepted.concat(CashWarehouse.currencies(outlet).filter(function (c) { return accepted.indexOf(c) < 0; }));
+    var self = this;
+    return codes.map(function (code) {
+      var cash = self.cashInDrawer(outlet, now, code, { ok: !main.stale });
+      cash.currency = code;
+      cash.active = [cash.cashSales, cash.cashExpenses, cash.cashPurchases, cash.cashDeposits, cash.cashExchanged].some(function (n) { return n !== 0; });
+      return cash;
+    }).filter(function (cash) { return cash.active || accepted.indexOf(cash.currency) >= 0; });
   },
 
   // Copilot: The same drawer cash for one calendar day (yyyy-MM-dd), for the Sales
   // Summary. Shares _drawerCash_ with the Shift Report, so today agrees (outside the cutoff hours).
   // Read-only; a short lock wait keeps the report quick when a sync is running.
-  cashForDay: function (outlet, dateKey) {
-    return this._drawerCash_(outlet, dateKey, dateKey, { lockMs: 2000 });
+  // One currency at a time (blank = main); synced = result of a sync just done.
+  cashForDay: function (outlet, dateKey, currency, synced) {
+    return this._drawerCash_(outlet, dateKey, dateKey, { lockMs: 2000 }, currency, synced);
   },
 
   /** Drawer cash over the warehouse days from..to; the sync reads only newly added rows. */
-  _drawerCash_: function (outlet, from, to, syncOptions) {
-    var sync = CashWarehouse.sync(syncOptions);
-    var t = { cashSales: 0, cashExpenses: 0, cashPurchases: 0, cashDeposits: 0 };
-    CashWarehouse.dailyRows(outlet || '').forEach(function (r) {
+  _drawerCash_: function (outlet, from, to, syncOptions, currency, synced) {
+    var sync = synced || CashWarehouse.sync(syncOptions);
+    var t = { cashSales: 0, cashExpenses: 0, cashPurchases: 0, cashDeposits: 0, cashExchanged: 0 };
+    CashWarehouse.dailyRows(outlet || '', currency).forEach(function (r) {
       if (r.date < from || r.date > to) return;
       t.cashSales += Number(r.cashSales) || 0;
       t.cashExpenses += Number(r.cashExpenses) || 0;
       t.cashPurchases += Number(r.cashPurchases) || 0;
       t.cashDeposits += Number(r.depositsTransfer) || 0;
+      t.cashExchanged += Number(r.cashExchanged) || 0;
     });
     return {
-      expected: roundMoney_(t.cashSales - t.cashExpenses - t.cashPurchases - t.cashDeposits),
-      cashSales: roundMoney_(t.cashSales),
-      cashExpenses: roundMoney_(t.cashExpenses),
-      cashPurchases: roundMoney_(t.cashPurchases),
-      cashDeposits: roundMoney_(t.cashDeposits),
+      expected: roundMoney_(t.cashSales - t.cashExpenses - t.cashPurchases - t.cashDeposits + t.cashExchanged, currency),
+      cashSales: roundMoney_(t.cashSales, currency),
+      cashExpenses: roundMoney_(t.cashExpenses, currency),
+      cashPurchases: roundMoney_(t.cashPurchases, currency),
+      cashDeposits: roundMoney_(t.cashDeposits, currency),
+      cashExchanged: roundMoney_(t.cashExchanged, currency),
       from: from,
       to: to,
       stale: !sync.ok
@@ -160,6 +190,7 @@ var ReportingWorker = {
     if (!table.headers.length) throw new Error('Purchases sheet is missing or has no headers.');
     var field = ReportingWorker._field_;
     var rows = [];
+    var currencyKey = table.headers[currencyColIndex_(table.headers)];
     var tz = Session.getScriptTimeZone();
     var accountTypeMap = typeof loadAccountTypeByNameMap_ === 'function' ? loadAccountTypeByNameMap_() : {};
     table.rows.forEach(function (r, index) {
@@ -199,6 +230,7 @@ var ReportingWorker = {
         unit: String(field(r, 'Buy Unit', 'BuyUnit', 'Unit') || ''),
         price: Number(field(r, 'Price', 'Unit Price', 'Buy Price')) || 0,
         total: Number(field(r, 'Total', 'Amount')) || 0,
+        currency: currencyKey ? rowCurrency_([r[currencyKey]], 0) : '',
         account: accountName,
         payment: String(payment || ''),
         username: String(field(r, 'Username', 'User')) || '',
@@ -243,6 +275,7 @@ var ReportingWorker = {
       }
       var group = groups.get(key);
       group.rows.push(row);
+      if (row.currency) return; // Totals here are the main currency's; the app totals the others from the rows.
       group.total += row.total;
       total += row.total;
     });

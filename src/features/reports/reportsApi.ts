@@ -38,6 +38,10 @@ export interface PnlBundle {
   monthly: PnlRow[]
   category: { categories: PnlCategory[]; totalExpenses: number }
   monthlyCategory?: Record<string, unknown>
+  /** Set on the entries of `currencies` only; blank = the main currency. */
+  currency?: string
+  /** The year in each other currency that was used. Never added to the amounts above. */
+  currencies?: PnlBundle[]
 }
 
 export async function fetchPnl(year: number, auth: AuthContext): Promise<{ data: PnlBundle | null; error: string | null }> {
@@ -89,6 +93,7 @@ export interface SalesSummary {
     cashExpenses: number
     cashPurchases: number
     cashDeposits: number
+    cashExchanged?: number
     stale?: boolean
   } | null
   ordersCount: number
@@ -97,6 +102,10 @@ export interface SalesSummary {
   totalDepositsByQris?: number
   missedOrdersCount: number
   missedOrdersTotal: number
+  /** Set on the entries of `currencies` only; blank = the main currency. */
+  currency?: string
+  /** The day in each other currency that had activity. Never added to the amounts above. */
+  currencies?: SalesSummary[]
 }
 export interface OrderLine {
   /** Orders sheet row (from the server), used to identify the line when changing payment. */
@@ -114,6 +123,8 @@ export interface OrderLine {
   /** Backend sends `lineTotal`; `total` kept as a fallback. */
   lineTotal?: number
   total?: number
+  /** Blank = the main currency. */
+  currency?: string
   category?: string
   payment?: string
   username?: string
@@ -123,6 +134,7 @@ export interface OrderLine {
 export interface OrderPaymentChange {
   orderNumber: string
   method: string
+  currency?: string
   lines: number
   total: number
   deposited: number
@@ -206,8 +218,14 @@ export function salesKeyFigures(
   return out
 }
 
-/** WhatsApp text with every key figure from the screen, grouped under headings. */
-export function formatSalesReportForWhatsApp(date: string, figures: SalesFigure[], outlet?: string): string {
+/** Key figures of one currency; the day has one group per currency. */
+export interface SalesFigureGroup {
+  code: string
+  figures: SalesFigure[]
+}
+
+/** WhatsApp text with every key figure from the screen, grouped under headings (and per currency when there are several). */
+export function formatSalesReportForWhatsApp(date: string, groups: SalesFigureGroup[], outlet?: string): string {
   const headings: Record<SalesFigure['section'], string> = {
     sales: '',
     payments: '*By payment method (net)*',
@@ -215,12 +233,15 @@ export function formatSalesReportForWhatsApp(date: string, figures: SalesFigure[
     other: '*Other*',
   }
   const lines = [`📊 *Sales Report${outlet ? ` – ${outlet}` : ''} – ${date}*`]
-  for (const section of ['sales', 'payments', 'details', 'other'] as const) {
-    const list = figures.filter((f) => f.section === section)
-    if (!list.length) continue
-    lines.push('')
-    if (headings[section]) lines.push(headings[section])
-    for (const f of list) lines.push(`${f.label}: ${f.value}`)
+  for (const { code, figures } of groups) {
+    if (groups.length > 1) lines.push('', `💱 *${code}*`)
+    for (const section of ['sales', 'payments', 'details', 'other'] as const) {
+      const list = figures.filter((f) => f.section === section)
+      if (!list.length) continue
+      if (section !== 'sales' || groups.length === 1) lines.push('')
+      if (headings[section]) lines.push(headings[section])
+      for (const f of list) lines.push(`${f.label}: ${f.value}`)
+    }
   }
   return lines.join('\n')
 }

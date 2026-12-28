@@ -3,7 +3,7 @@
  */
 
 var PNL_CACHE_TTL_SEC = 300;
-var PNL_CACHE_VERSION = 'v1';
+var PNL_CACHE_VERSION = 'v2'; // v2: one bundle per currency
 
 function pnlCacheKey_(outlet, year) {
   return 'pnl_' + PNL_CACHE_VERSION + '_' + (outlet || '_all_') + '_' + year;
@@ -67,7 +67,34 @@ function pnlYearFromDayKey_(dayKey) {
   return parseInt(dayKey.substring(0, 4), 10);
 }
 
-function buildPnLBundle_(userOutlet, year) {
+/** All rows of a sheet limited to one currency; reads each sheet once and remembers the other currencies it saw. */
+function pnlRowsByCurrency_() {
+  var sheets = {};
+  var seen = {};
+  return {
+    /** [headers, ...rows], like getDataRange().getValues(). */
+    read: function (sheet, currency) {
+      var name = sheet.getName();
+      var data = sheets[name] || (sheets[name] = sheet.getDataRange().getValues());
+      var col = currencyColIndex_(data[0]);
+      if (col < 0) return currency ? data.slice(0, 1) : data.slice();
+      return data.filter(function (row, i) {
+        if (i === 0) return true;
+        var code = rowCurrency_(row, col);
+        if (code) seen[code] = true;
+        return code === currency;
+      });
+    },
+    codes: function () { return Object.keys(seen).sort(); }
+  };
+}
+
+/** P&L of one year in one currency: '' = the main currency. */
+function buildPnLBundle_(userOutlet, year, currency, reader) {
+  currency = currency || '';
+  reader = reader || pnlRowsByCurrency_();
+  // Sums of cents are rounded; currencies without decimals stay exactly as recorded.
+  var clean = function (n) { return currencyDecimals_(currency) > 0 ? roundMoney_(n, currency) : n; };
   var monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'
@@ -116,7 +143,7 @@ function buildPnLBundle_(userOutlet, year) {
   var ss = getGlobalSpreadsheet();
   var salesSheet = ss.getSheetByName(SHEETS.ORDERS);
   if (salesSheet) {
-    var salesData = salesSheet.getDataRange().getValues();
+    var salesData = reader.read(salesSheet, currency);
     if (salesData.length > 1) {
       var salesHeaders = salesData.shift();
       var salesCols = getTransactionColumns(salesHeaders, 'ORDERS');
@@ -143,7 +170,7 @@ function buildPnLBundle_(userOutlet, year) {
 
   var purchaseSheet = ss.getSheetByName(SHEETS.PURCHASES);
   if (purchaseSheet) {
-    var purchaseData = purchaseSheet.getDataRange().getValues();
+    var purchaseData = reader.read(purchaseSheet, currency);
     if (purchaseData.length > 1) {
       var purchaseHeaders = purchaseData.shift();
       var purchaseCols = getTransactionColumns(purchaseHeaders, 'PURCHASES');
@@ -181,7 +208,7 @@ function buildPnLBundle_(userOutlet, year) {
 
   var expenseSheet = ss.getSheetByName(SHEETS.EXPENSES);
   if (expenseSheet) {
-    var expenseData = expenseSheet.getDataRange().getValues();
+    var expenseData = reader.read(expenseSheet, currency);
     if (expenseData.length > 1) {
       var expenseHeaders = expenseData.shift();
       var expenseCols = getTransactionColumns(expenseHeaders, 'EXPENSES');
@@ -208,10 +235,10 @@ function buildPnLBundle_(userOutlet, year) {
     var d = daily[dayKey];
     return {
       date: dayKey,
-      sales: d.sales,
-      purchases: d.purchases,
-      expenses: d.expenses,
-      profit: d.sales - d.purchases - d.expenses
+      sales: clean(d.sales),
+      purchases: clean(d.purchases),
+      expenses: clean(d.expenses),
+      profit: clean(d.sales - d.purchases - d.expenses)
     };
   });
 
@@ -221,10 +248,10 @@ function buildPnLBundle_(userOutlet, year) {
   var monthly = months.map(function(item) {
     return {
       label: item.label,
-      sales: item.sales,
-      purchases: item.purchases,
-      expenses: item.expenses,
-      profit: item.sales - item.purchases - item.expenses,
+      sales: clean(item.sales),
+      purchases: clean(item.purchases),
+      expenses: clean(item.expenses),
+      profit: clean(item.sales - item.purchases - item.expenses),
       isFuture: year > currentYear || (year === currentYear && item.month > currentMonth),
       isPartial: year === currentYear && item.month === currentMonth
     };
@@ -237,14 +264,14 @@ function buildPnLBundle_(userOutlet, year) {
   var categories = Object.keys(categoryData).map(function(cat) {
     var d = categoryData[cat];
     var salesPct = totalSales > 0 ? d.sales / totalSales : 0;
-    var allocatedExpenses = roundMoney_(yearExpenses * salesPct);
+    var allocatedExpenses = roundMoney_(yearExpenses * salesPct, currency);
     return {
       category: cat,
-      sales: d.sales,
-      purchases: d.purchases,
+      sales: clean(d.sales),
+      purchases: clean(d.purchases),
       expenses: allocatedExpenses,
       salesPct: Math.round(salesPct * 1000) / 10,
-      profit: d.sales - d.purchases - allocatedExpenses
+      profit: clean(d.sales - d.purchases - allocatedExpenses)
     };
   }).sort(function(a, b) { return b.profit - a.profit; });
 
@@ -258,31 +285,34 @@ function buildPnLBundle_(userOutlet, year) {
     var monthCats = Object.keys(monthlyCategoryRaw[ym]).map(function(cat) {
       var d = monthlyCategoryRaw[ym][cat];
       var salesPct = monthSales > 0 ? d.sales / monthSales : 0;
-      var allocatedExpenses = roundMoney_(monthExp * salesPct);
+      var allocatedExpenses = roundMoney_(monthExp * salesPct, currency);
       return {
         category: cat,
-        sales: d.sales,
-        purchases: d.purchases,
+        sales: clean(d.sales),
+        purchases: clean(d.purchases),
         expenses: allocatedExpenses,
         salesPct: Math.round(salesPct * 1000) / 10,
-        profit: d.sales - d.purchases - allocatedExpenses
+        profit: clean(d.sales - d.purchases - allocatedExpenses)
       };
     }).sort(function(a, b) { return b.profit - a.profit; });
-    monthlyCategory[ym] = { categories: monthCats, totalExpenses: monthExp };
+    monthlyCategory[ym] = { categories: monthCats, totalExpenses: clean(monthExp) };
   });
 
   return {
     year: year,
     daily: dailyArray,
     monthly: monthly,
-    category: { categories: categories, totalExpenses: yearExpenses },
+    category: { categories: categories, totalExpenses: clean(yearExpenses) },
     monthlyCategory: monthlyCategory
   };
 }
 
 /**
  * Single entry point for Weekly / Monthly / Category P&L views.
- * @returns {{year:number,daily:Array,monthly:Array,category:Object,monthlyCategory:Object}}
+ * The amounts are the main currency's. Every other currency used that year has its
+ * own bundle of the same shape in `currencies` ([{ currency: 'USD', … }]);
+ * currencies are never added together.
+ * @returns {{year:number,daily:Array,monthly:Array,category:Object,monthlyCategory:Object,currencies:Array}}
  */
 function getPnLBundle(deviceId, username, year) {
   year = Number(year) || new Date().getFullYear();
@@ -299,7 +329,13 @@ function getPnLBundle(deviceId, username, year) {
     }
   }
 
-  var bundle = buildPnLBundle_(userOutlet, year);
+  var reader = pnlRowsByCurrency_();
+  var bundle = buildPnLBundle_(userOutlet, year, '', reader);
+  bundle.currencies = reader.codes().map(function (code) {
+    var other = buildPnLBundle_(userOutlet, year, code, reader);
+    other.currency = code;
+    return other;
+  }).filter(function (other) { return other.daily.length; });
   try {
     cache.put(key, JSON.stringify(bundle), PNL_CACHE_TTL_SEC);
   } catch (e) {

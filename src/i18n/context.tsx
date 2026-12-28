@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { currencySymbol, moneyFormat, useCurrency } from '@/lib/currency'
+import { currencyOf, currencySymbol, moneyFormat, useCurrency, type CurrencyTotal } from '@/lib/currency'
 import { dict, type Lang } from './dict'
 
 export interface I18n {
@@ -14,12 +14,14 @@ export interface I18n {
   setLang: (l: Lang) => void
   /** Translate a key; falls back to English, then the key itself. */
   t: (key: string) => string
-  /** Amount in the outlet's main currency for the active locale, e.g. "Rp 8.000". */
-  fmtMoney: (n: number) => string
+  /** Amount for the active locale, e.g. "Rp 8.000"; in the main currency unless a code is given. */
+  fmtMoney: (n: number, currency?: string) => string
+  /** One amount per currency, e.g. "PKR 500 + $5.00". */
+  fmtTotals: (totals: CurrencyTotal[]) => string
   /** Same, without the currency symbol (receipts, dense tables). */
-  fmtAmount: (n: number) => string
-  /** The main currency's symbol for the active locale, e.g. "Rp". */
-  moneySymbol: string
+  fmtAmount: (n: number, currency?: string) => string
+  /** The currency's symbol for the active locale, e.g. "Rp". */
+  moneySymbol: (currency?: string) => string
   /** Number formatted for the active locale. */
   fmtNum: (n: number) => string
 }
@@ -40,19 +42,27 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const currency = useCurrency()
   const value = useMemo<I18n>(() => {
     const locale = lang === 'id' ? 'id-ID' : 'en-US'
-    const money = moneyFormat(locale, currency)
-    const amount = new Intl.NumberFormat(locale, {
-      minimumFractionDigits: currency.decimals,
-      maximumFractionDigits: currency.decimals,
-    })
+    const formats = new Map<string, { money: Intl.NumberFormat; amount: Intl.NumberFormat }>()
+    const formatOf = (code = '') => {
+      let f = formats.get(code)
+      if (!f) {
+        const c = code ? currencyOf(code) : currency
+        const digits = { minimumFractionDigits: c.decimals, maximumFractionDigits: c.decimals }
+        f = { money: moneyFormat(locale, c), amount: new Intl.NumberFormat(locale, digits) }
+        formats.set(code, f)
+      }
+      return f
+    }
+    const fmtMoney = (n: number, code?: string) => formatOf(code).money.format(Number.isFinite(n) ? n : 0)
     const num = new Intl.NumberFormat(locale)
     return {
       lang,
       setLang,
       t: (key) => dict[lang]?.[key] ?? dict.en[key] ?? key,
-      fmtMoney: (n) => money.format(Number.isFinite(n) ? n : 0),
-      fmtAmount: (n) => amount.format(Number.isFinite(n) ? n : 0),
-      moneySymbol: currencySymbol(locale, currency),
+      fmtMoney,
+      fmtTotals: (totals) => (totals.length ? totals.map((x) => fmtMoney(x.total, x.currency)).join(' + ') : fmtMoney(0)),
+      fmtAmount: (n, code) => formatOf(code).amount.format(Number.isFinite(n) ? n : 0),
+      moneySymbol: (code) => currencySymbol(locale, code ? currencyOf(code) : currency),
       fmtNum: (n) => num.format(Number.isFinite(n) ? n : 0),
     }
   }, [lang, setLang, currency])

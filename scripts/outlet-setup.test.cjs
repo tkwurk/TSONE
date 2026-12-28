@@ -34,6 +34,8 @@ function setup({ liveHeaders = {}, admin = true } = {}) {
   vm.runInContext(src('people.js'), ctx, { filename: 'people.js' })
   vm.runInContext(src('utils.js'), ctx, { filename: 'utils.js' })
   vm.runInContext(src('repo.gs'), ctx, { filename: 'repo.gs' })
+  vm.runInContext(src('currency.gs'), ctx, { filename: 'currency.gs' })
+  vm.runInContext(src('outletClock.gs'), ctx, { filename: 'outletClock.gs' })
   vm.runInContext(src('setupWorker.gs'), ctx, { filename: 'setupWorker.gs' })
   const store = {}
   ctx.Repo.adapter = {
@@ -53,6 +55,8 @@ function setup({ liveHeaders = {}, admin = true } = {}) {
 const answers = (over = {}) => ({
   clientRequestId: 'setup-1',
   outlet: 'aa1',
+  currency: 'PKR',
+  timeZone: 'Asia/Karachi',
   admin: { personId: 'owner', displayName: 'Owner', pin: '1234', email: '' },
   paymentMethods: [
     { name: 'Cash', modules: ['selling', 'purchasing'], openDrawer: true, autoDeposit: false },
@@ -75,7 +79,7 @@ test('creates every required tab with starter rows', () => {
   assert.equal(created.length, 1)
   assert.equal(created[0].title, 'TS AA1')
   const tabs = Object.fromEntries(created[0].tables.map((t) => [t.name, t]))
-  assert.deepEqual(Object.keys(tabs), ['Products', 'Orders', 'People', 'Deposits', 'Expenses', 'Accounts', 'PaymentMethod', 'Purchases'])
+  assert.deepEqual(Object.keys(tabs), ['Products', 'Orders', 'People', 'Deposits', 'Expenses', 'Accounts', 'PaymentMethod', 'Purchases', 'OutletSettings'])
   // People: one admin who can log in at AA1
   assert.deepEqual(tabs.People.rows, [['owner', 'Owner', '1234', 'AA1', 'admin', '', '', '', '', 'Y', 'Y', '', '']])
   // Payment methods: modules, drawer and auto-deposit flags

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { storedCurrency, useCurrency } from '@/lib/currency'
 import { fetchAdminProducts, saveProduct, updateProductFields, yn, type AdminProduct, type ProductsBundle } from '../api'
 
 type Msg = { tone: 'info' | 'error'; text: string }
@@ -9,7 +10,7 @@ type View = 'browse' | 'create'
 const s = (v: unknown) => (v == null ? '' : String(v))
 
 /** Mirrors ui_adminOrders.html "Products" pane: browse/edit (name, price, active) and create Sell/Buy products. */
-export function ProductsAdmin({ auth }: { auth: AuthContext }) {
+export function ProductsAdmin({ auth, currencies, currenciesReady }: { auth: AuthContext; currencies: string[]; currenciesReady: boolean }) {
   const { t, fmtMoney } = useI18n()
   const [view, setView] = useState<View>('browse')
   const [bundle, setBundle] = useState<ProductsBundle>({ products: [], categories: [], navCategories: [], suppliers: [] })
@@ -40,11 +41,13 @@ export function ProductsAdmin({ auth }: { auth: AuthContext }) {
       </div>
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {view === 'browse' ? (
-        <Browse auth={auth} products={bundle.products} onChanged={load} setMsg={setMsg} fmtMoney={fmtMoney} t={t} />
+        <Browse currencies={currencies} auth={auth} products={bundle.products} onChanged={load} setMsg={setMsg} fmtMoney={fmtMoney} t={t} />
       ) : (
         <Create
           auth={auth}
           bundle={bundle}
+          currencies={currencies}
+          currenciesReady={currenciesReady}
           t={t}
           setMsg={setMsg}
           onSaved={() => {
@@ -57,8 +60,25 @@ export function ProductsAdmin({ auth }: { auth: AuthContext }) {
   )
 }
 
+/** Currency choice for a price; '' = the outlet's main currency. */
+function CurrencySelect({ value, currencies, onChange, label }: { value: string; currencies: string[]; onChange: (v: string) => void; label?: string }) {
+  const main = useCurrency().code
+  const options = value && !currencies.includes(value) ? [...currencies, value] : currencies
+  return (
+    <Select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{main}</option>
+      {options.map((c) => (
+        <option key={c} value={c}>
+          {c}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
 function Browse({
   auth,
+  currencies,
   products,
   onChanged,
   setMsg,
@@ -66,16 +86,23 @@ function Browse({
   t,
 }: {
   auth: AuthContext
+  currencies: string[]
   products: AdminProduct[]
   onChanged: () => void
   setMsg: (m: Msg | null) => void
-  fmtMoney: (n: number) => string
+  fmtMoney: (n: number, currency?: string) => string
   t: (k: string) => string
 }) {
   const [type, setType] = useState<'Sell' | 'Buy'>('Sell')
   const [q, setQ] = useState('')
   const [showInactive, setShowInactive] = useState(false)
-  const [edit, setEdit] = useState<Record<string, { name: string; price: string }>>({})
+  const [edit, setEdit] = useState<Record<string, { name: string; price: string; currency: string }>>({})
+
+  const saved = (r: AdminProduct) => ({ name: s(r.NAME), price: s(type === 'Sell' ? r.PRICE : r.BUYPRICE), currency: storedCurrency(r.CURRENCY) })
+  const change = (r: AdminProduct, part: Partial<ReturnType<typeof saved>>) => {
+    const code = s(r.PRODUCTCODE)
+    setEdit((x) => ({ ...x, [code]: { ...(x[code] ?? saved(r)), ...part } }))
+  }
 
   const rows = useMemo(() => {
     const ql = q.trim().toLowerCase()
@@ -91,7 +118,7 @@ function Browse({
     const code = s(p.PRODUCTCODE)
     const e = edit[code]
     if (!e) return
-    const r = await updateProductFields({ productCode: code, type, name: e.name, price: e.price }, auth)
+    const r = await updateProductFields({ productCode: code, type, name: e.name, price: e.price, ...(currencies.length ? { currency: e.currency } : {}) }, auth)
     if (r.ok) {
       setMsg({ tone: 'info', text: `${t('adm.updated')} — ${e.name}` })
       setEdit((x) => {
@@ -141,7 +168,7 @@ function Browse({
                 <input
                   style={{ minWidth: '12rem' }}
                   value={edit[code]?.name ?? s(r.NAME)}
-                  onChange={(e) => setEdit((x) => ({ ...x, [code]: { name: e.target.value, price: x[code]?.price ?? s(type === 'Sell' ? r.PRICE : r.BUYPRICE) } }))}
+                  onChange={(e) => change(r, { name: e.target.value })}
                 />
               )
             },
@@ -161,11 +188,27 @@ function Browse({
                   inputMode="decimal"
                   style={{ width: '7rem', textAlign: 'right' }}
                   value={edit[code]?.price ?? base}
-                  onChange={(e) => setEdit((x) => ({ ...x, [code]: { name: x[code]?.name ?? s(r.NAME), price: e.target.value } }))}
+                  onChange={(e) => change(r, { price: e.target.value })}
                 />
               )
             },
           },
+          ...(currencies.length
+            ? [
+                {
+                  key: 'CURRENCY',
+                  label: t('cur.currency'),
+                  render: (r: AdminProduct) => (
+                    <CurrencySelect
+                      value={edit[s(r.PRODUCTCODE)]?.currency ?? storedCurrency(r.CURRENCY)}
+                      currencies={currencies}
+                      label={`${t('cur.currency')} — ${s(r.NAME)}`}
+                      onChange={(currency) => change(r, { currency })}
+                    />
+                  ),
+                },
+              ]
+            : []),
           { key: 'OUTLET', label: t('checkout.outlet') },
           {
             key: 'ACTIVE',
@@ -183,7 +226,7 @@ function Browse({
               edit[s(r.PRODUCTCODE)] ? (
                 <Button onClick={() => save(r)}>💾</Button>
               ) : (
-                <span className="muted">{type === 'Sell' ? fmtMoney(Number(r.PRICE) || 0) : fmtMoney(Number(r.BUYPRICE) || 0)}</span>
+                <span className="muted">{fmtMoney(Number(type === 'Sell' ? r.PRICE : r.BUYPRICE) || 0, storedCurrency(r.CURRENCY))}</span>
               ),
           },
         ]}
@@ -194,12 +237,16 @@ function Browse({
 
 function Create({
   auth,
+  currencies,
+  currenciesReady,
   bundle,
   t,
   setMsg,
   onSaved,
 }: {
   auth: AuthContext
+  currencies: string[]
+  currenciesReady: boolean
   bundle: ProductsBundle
   t: (k: string) => string
   setMsg: (m: Msg | null) => void
@@ -214,6 +261,7 @@ function Create({
     OUTLET: auth.outlet ?? '',
     PRICE: '',
     BUYPRICE: '',
+    CURRENCY: '',
     SELLUNIT: '',
     BUYUNIT: '',
     'BUYUNIT SIZE': '',
@@ -257,6 +305,13 @@ function Create({
       onSaved()
     } else setMsg({ tone: 'error', text: r.error ?? '' })
   }
+
+  const currencyField = currenciesReady && (
+    <Field label={t('cur.currency')}>
+      <CurrencySelect value={f.CURRENCY} currencies={currencies} onChange={(v) => set('CURRENCY', v)} />
+      {currencies.length === 0 && <span className="muted">{t('cur.addFirst')}</span>}
+    </Field>
+  )
 
   const datalist = (id: string, opts: string[]) => (
     <datalist id={id}>
@@ -303,6 +358,7 @@ function Create({
           <Field label={t('purch.price')}>
             <TextInput type="number" inputMode="decimal" value={f.PRICE} onChange={(e) => set('PRICE', e.target.value)} />
           </Field>
+          {currencyField}
           <Field label={t('adm.sellUnit')}>
             <TextInput value={f.SELLUNIT} onChange={(e) => set('SELLUNIT', e.target.value)} />
           </Field>
@@ -321,6 +377,7 @@ function Create({
           <Field label={t('adm.buyPrice')}>
             <TextInput type="number" inputMode="decimal" value={f.BUYPRICE} onChange={(e) => set('BUYPRICE', e.target.value)} />
           </Field>
+          {currencyField}
           <Field label={t('adm.buyUnit')}>
             <TextInput value={f.BUYUNIT} onChange={(e) => set('BUYUNIT', e.target.value)} />
           </Field>

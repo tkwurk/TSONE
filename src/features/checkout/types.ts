@@ -1,4 +1,4 @@
-import { cleanSum, lineTotal, roundMoney } from '@/lib/currency'
+import { lineTotal, roundMoney, storedCurrency, sumByCurrency } from '@/lib/currency'
 import { productName, type ProductRow } from '@/features/catalog'
 
 export interface CartItem {
@@ -6,6 +6,10 @@ export interface CartItem {
   name: string
   price: number
   qty: number
+  /** Currency code when it is not the outlet's main currency. */
+  currency?: string
+  /** Product code from the menu; the server uses it to check the currency. */
+  code?: string
   category?: string
   navCategory?: string
   /** Sold-out line: excluded from total, saved to Missed Orders instead. */
@@ -22,7 +26,9 @@ export interface CartItem {
 /** Lines that are actually sold (not sold-out). */
 export const sellableItems = (items: CartItem[]) => items.filter((i) => !i.isSoldOut)
 export const missedItems = (items: CartItem[]) => items.filter((i) => i.isSoldOut)
-export const cartTotal = (items: CartItem[]) => cleanSum(sellableItems(items).reduce((s, i) => s + lineTotal(i.price, i.qty), 0))
+/** One total per currency; each currency is paid as its own order. */
+export const totalsOf = (items: CartItem[]) =>
+  sumByCurrency(items, (i) => lineTotal(i.price, i.qty, i.currency), (i) => i.currency)
 
 /** Active payment method row from the PaymentMethod sheet (via getPaymentMethodsSecure). */
 export interface PaymentMethod {
@@ -93,10 +99,10 @@ export function resolveOpenCashDrawer(
 }
 
 /** Mirrors applyDiscountToOrder(): amount or percent, capped at the subtotal, rounded. */
-export function computeDiscount(subtotal: number, mode: DiscountMode, value: number): number {
+export function computeDiscount(subtotal: number, mode: DiscountMode, value: number, currency?: string): number {
   if (!(value > 0) || !(subtotal > 0)) return 0
   const raw = mode === 'percent' ? Math.min((subtotal * value) / 100, subtotal) : Math.min(value, subtotal)
-  return Math.max(0, roundMoney(raw))
+  return Math.max(0, roundMoney(raw, currency))
 }
 
 const CASH_LIKE = /^(cash|tunai)$/i
@@ -163,6 +169,16 @@ export function productPrice(row: ProductRow): number {
   }
   return 0
 }
+
+/** Value of a column whose header may differ in case or spaces. */
+function column(row: ProductRow, name: string): string {
+  const key = Object.keys(row).find((k) => k.toUpperCase().replace(/\s+/g, '') === name)
+  return key && row[key] != null ? String(row[key]).trim() : ''
+}
+
+/** Currency of the product's price; undefined = the outlet's main currency. */
+export const productCurrency = (row: ProductRow): string | undefined => storedCurrency(column(row, 'CURRENCY')) || undefined
+export const productCode = (row: ProductRow): string | undefined => column(row, 'PRODUCTCODE') || undefined
 
 /** Best-effort product image URL from a header-keyed row (Drive file id or URL). */
 export function productImage(row: ProductRow): string | null {

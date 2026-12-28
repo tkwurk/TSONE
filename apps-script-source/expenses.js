@@ -41,6 +41,7 @@ function recordExpense(expense) {
     }
     const timestamp = new Date();
 
+    const currency = storedCurrency_(expense.currency);
     const row = [
       formatTimestampForSheet(timestamp),
       Number(expense.amount) || 0,
@@ -51,7 +52,7 @@ function recordExpense(expense) {
       session.outlet || ""
     ];
 
-    sheet.appendRow(row);
+    sheet.appendRow(withCurrency_('EXPENSES', [row], currency)[0]);
     invalidatePnLCache_(session.outlet);
     return apiOk({ message: 'Expense recorded' }, 'EXPENSE_SAVED');
   } catch (error) {
@@ -376,6 +377,7 @@ function recordExpenseSecure(params) {
       account: params.account,
       payment: params.payment,
       note: params.note,
+      currency: params.currency,
       deviceId: authContext.deviceId,
       username: authContext.username
     };

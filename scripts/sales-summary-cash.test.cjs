@@ -12,6 +12,7 @@ const rows = [
   [new Date('2026-12-27T10:00:00+07:00'), '271226-0001-001', 'Rice', 1, 100000, 100000, 'Food', 'Cash', 'TS1'],
 ]
 const orders = {
+  getName: () => 'Orders',
   getLastRow: () => rows.length,
   getLastColumn: () => rows[0].length,
   getRange: (r, c, n, w) => ({ getValues: () => rows.slice(r - 1, r - 1 + n).map((x) => x.slice(c - 1, c - 1 + w)) }),
@@ -33,6 +34,8 @@ function run(cashForDay) {
     ReportingWorker: { cashForDay },
   })
   vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'splitPayments.js'), 'utf8'), ctx, { filename: 'splitPayments.js' })
+  vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'currency.gs'), 'utf8'), ctx, { filename: 'currency.gs' })
+  Object.assign(ctx, { outletCurrency_: () => ({ code: 'IDR', decimals: 0, defined: true }), extraCurrenciesOn_: () => false }) // a rupiah outlet
   vm.runInContext(source, ctx, { filename: 'salesReports.js' })
   const auth = { deviceId: 'dev', username: 'ani' }
   return { r: JSON.parse(ctx.getSalesSummaryByDate({ dateString: '2026-12-27', _authContext: auth })), opened }
@@ -42,7 +45,7 @@ test('uses the shared drawer cash for the outlet and day, without opening Purcha
   const calls = []
   const cash = { expected: 75000, cashPurchases: 20000 }
   const { r, opened } = run((...args) => { calls.push(args); return cash })
-  assert.deepEqual(calls, [['TS1', '2026-12-27']])
+  assert.deepEqual(calls.map((c) => c.slice(0, 3)), [['TS1', '2026-12-27', '']])
   assert.deepEqual(r.cash, cash)
   assert.equal(r.cashPurchases, 20000) // still read by older app versions
   assert.equal(r.totalSales, 100000)

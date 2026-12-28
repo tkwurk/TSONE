@@ -1,3 +1,8 @@
+/**
+ * Cash position. The amounts are the main currency's; every other currency in use has
+ * its own summary of the same shape in `currencies` ([{ currency: 'USD', … }]).
+ * Currencies are never added together.
+ */
 function getCashSummary(deviceId, username) {
   try {
     const session = getUserSessionEnhanced(deviceId, username) || {};
@@ -32,19 +37,36 @@ function getCashSummary(deviceId, username) {
     });
 
 
+    const moves = cashExchangeMoves_(userOutlet);
+    const parts = [salesData, depositData, expenseData, purchaseData].map(splitByCurrency_);
+    const summaryOf = code => roundAmounts_(
+      cashSummaryOf_(...parts.map(part => part[code] || [part[''][0]]), code, moves.filter(m => m.currency === code)), code);
+    const codes = Object.keys(Object.assign({}, ...parts, ...moves.map(m => ({ [m.currency]: true })))).filter(code => code).sort();
+    const main = summaryOf('');
+    main.currencies = codes.map(code => Object.assign(summaryOf(code), { currency: code }));
+    return JSON.stringify(main);
+  } catch (error) {
+    console.error("Error getting cash summary:", error);
+    throw new Error("Failed to get cash summary");
+  }
+}
+
+/** Cash position from one outlet's rows in one currency (each [headers, ...rows]) and its cash exchanges. */
+function cashSummaryOf_(salesData, depositData, expenseData, purchaseData, currency, exchanges) {
     const sales = analyzeSales(salesData);
     const deposits = analyzeDeposits(depositData);
     const expenses = analyzeExpenses(expenseData);
     const purchases = analyzePurchases(purchaseData);
     const salesPaymentBreakdown = typeof computeSalesPaymentBreakdownFromSheetData_ === 'function'
-      ? computeSalesPaymentBreakdownFromSheetData_(salesData, depositData)
+      ? computeSalesPaymentBreakdownFromSheetData_(salesData, depositData, currency)
       : {
           salesByPaymentMethod: sales.byPaymentMethod,
           totalSalesByCash: sales.totalCash,
           totalSalesByNonCash: sales.totalNonCash
         };
     // Same rule as Deposits ▸ Daily: free orders bring in no money, only cash expenses leave the drawer.
-    const cashInHand = sales.total - freeSalesTotal_(sales.byPaymentMethod) - expenses.totalCash - purchases.totalCash - deposits.total;
+    const exchanged = (exchanges || []).reduce((s, m) => s + m.amount, 0);
+    const cashInHand = sales.total - freeSalesTotal_(sales.byPaymentMethod) - expenses.totalCash - purchases.totalCash - deposits.total + exchanged;
 
     // Current month cash in hand
     const _now = new Date();
@@ -64,7 +86,8 @@ function getCashSummary(deviceId, username) {
     const curMonthDeposits = analyzeDeposits(filterCurrentMonth(depositData));
     const curMonthExpenses = analyzeExpenses(filterCurrentMonth(expenseData));
     const curMonthPurchases = analyzePurchases(filterCurrentMonth(purchaseData));
-    const currentMonthCashInHand = curMonthSales.total - freeSalesTotal_(curMonthSales.byPaymentMethod) - curMonthExpenses.totalCash - curMonthPurchases.totalCash - curMonthDeposits.total;
+    const currentMonthCashInHand = curMonthSales.total - freeSalesTotal_(curMonthSales.byPaymentMethod) - curMonthExpenses.totalCash - curMonthPurchases.totalCash - curMonthDeposits.total +
+      (exchanges || []).filter(m => m.at.getFullYear() === _curYear && m.at.getMonth() === _curMonth).reduce((s, m) => s + m.amount, 0);
 
     Logger.log(`Cash In Hand calculation: ${sales.total} - ${expenses.totalCash} - ${purchases.totalCash} - ${deposits.total} = ${cashInHand}`);
     Logger.log(`Sales: ${JSON.stringify(sales)}`);
@@ -74,7 +97,7 @@ function getCashSummary(deviceId, username) {
 
 Logger.log(expenses)
 
-    return JSON.stringify({
+    return {
       totalSales: sales.total,
       totalSalesByCash: salesPaymentBreakdown.totalSalesByCash,
       totalSalesByNonCash: salesPaymentBreakdown.totalSalesByNonCash,
@@ -88,6 +111,7 @@ Logger.log(expenses)
       expensesByPaymentMethod: expenses.byPaymentMethod,
       totalCashPurchases: purchases.totalCash,
       purchasesByPaymentMethod: purchases.byPaymentMethod,
+      cashExchanged: exchanged,
       cashInHand: cashInHand,
       currentMonthCashInHand: currentMonthCashInHand,
       deposits: deposits.records,
@@ -95,11 +119,7 @@ Logger.log(expenses)
       allExpenses: expenses.allDeductibleRecords,
       cashPurchases: purchases.cashRecords,
       lastUpdated: formatDateForJSON(new Date())
-    });
-  } catch (error) {
-    console.error("Error getting cash summary:", error);
-    throw new Error("Failed to get cash summary");
-  }
+    };
 }
 
 function analyzeSales(data) {

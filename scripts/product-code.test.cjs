@@ -24,6 +24,8 @@ function setup(rows = [['PRODUCTCODE', 'NAME', 'CATEGORY', 'TYPE', 'ACTIVE']]) {
     apiOk: (data, code) => ({ success: true, data, code }),
     apiFail: (error, code) => ({ success: false, error, code }),
   })
+  vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'currency.gs'), 'utf8'), ctx, { filename: 'currency.gs' })
+  Object.assign(ctx, { outletCurrency_: () => ({ code: 'IDR', decimals: 0, defined: true }), extraCurrenciesOn_: () => false }) // a rupiah outlet
   vm.runInContext(src, ctx, { filename: 'serverSecurity.js' })
   return { ctx, sheet, audit }
 }

@@ -10,9 +10,13 @@
  * Events (routed by the Orchestrator):
  *   shift.report.requested  → ShiftWorker.getShiftReport   (read)
  *   shift.report.submitted  → ShiftWorker.submitShiftReport (write via Repo)
+ *   cash.exchanged          → ShiftWorker.exchangeCash     (write via Repo)
+ *   cash.exchange.history.requested → ShiftWorker.listCashExchanges (read)
  *
  * Expected cash = cash in the drawer for the current business day only
- * (ReportingWorker.cashInDrawer, from the Daily Cash warehouse).
+ * (ReportingWorker.cashInDrawer, from the Daily Cash warehouse). The main cash
+ * columns are the outlet's main currency; other currencies are counted separately
+ * and kept in the "Other Cash" column (JSON), added only where they are used.
  *
  * Depends on existing globals: requirePermission_, ReportingWorker
  * (reportingWorker.gs), getCookingProductsFromSheet / _buildCookingStockSummary
@@ -26,9 +30,79 @@ var SHIFT_REPORT_HEADERS = [
   'Kitchen Items', 'Kitchen Mismatches', 'Kitchen Details', 'Notes', 'Request ID'
 ];
 
+/** [{ currency, expectedCash, countedCash, cashVariance }], one per other currency counted. */
+var SHIFT_OTHER_CASH_HEADER = 'Other Cash';
+
 var ShiftWorker = {
 
   PERMISSION: 'shiftReport',
+
+  // Copilot: Record notes exchanged for another currency (Deposits ▸ Exchange cash):
+  // the amount given and the amount received, exactly as counted. No rate is kept or
+  // applied. Cash in hand of both currencies follows from this one row. Re-delivered
+  // requests are saved once. Audited.
+  exchangeCash: function (payload, ctx) {
+    var session = requirePermission_(payload, 'deposits');
+    var outlet = String(session.outlet || '').trim();
+    if (!outlet) return apiFail('No outlet is assigned to this account.', 'EXCHANGE_NO_OUTLET');
+    if (!extraCurrencies_().length) return apiFail('This outlet has only one currency.', 'EXCHANGE_INVALID');
+    var requestId = String(payload.clientRequestId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,120}$/.test(requestId)) return apiFail('A valid request ID is required.', 'EXCHANGE_INVALID');
+
+    var paidCurrency, receivedCurrency;
+    try {
+      paidCurrency = storedCurrency_(payload.paidCurrency);
+      receivedCurrency = storedCurrency_(payload.receivedCurrency);
+    } catch (e) {
+      return apiFail(e.message, 'EXCHANGE_INVALID');
+    }
+    if (paidCurrency === receivedCurrency) return apiFail('Choose two different currencies.', 'EXCHANGE_INVALID');
+    var paid = roundMoney_(payload.paidAmount, paidCurrency);
+    var received = roundMoney_(payload.receivedAmount, receivedCurrency);
+    if (!(paid > 0 && isFinite(paid)) || !(received > 0 && isFinite(received))) {
+      return apiFail('Enter the amount given and the amount received.', 'EXCHANGE_INVALID');
+    }
+
+    var main = outletCurrency_().code;
+    var result = { paidCurrency: paidCurrency, paidAmount: paid, receivedCurrency: receivedCurrency, receivedAmount: received };
+    var idemKey = buildIdempotencyCacheKey_('exchange_', requestId);
+    var lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      if (getIdempotentResult_(idemKey)) return apiOk(result, 'CASH_EXCHANGE_DUPLICATE');
+      Repo.ensureTable('CASH_EXCHANGES', CASH_EXCHANGE_HEADERS);
+      Repo.appendObjects('CASH_EXCHANGES', {
+        'Timestamp': new Date(),
+        'Paid Currency': paidCurrency || main,
+        'Paid Amount': paid,
+        'Received Currency': receivedCurrency || main,
+        'Received Amount': received,
+        'Note': String(payload.note || '').slice(0, 300),
+        'Username': session.username || '',
+        'Outlet': outlet,
+        'Request ID': requestId
+      });
+      putIdempotentResult_(idemKey, result, 600);
+    } finally {
+      lock.releaseLock();
+    }
+    writeAuditLog_(session.username, 'CASH_EXCHANGE', requestId,
+      (paidCurrency || main) + ' ' + paid + ' -> ' + (receivedCurrency || main) + ' ' + received, outlet);
+    return apiOk(result, 'CASH_EXCHANGE_SAVED');
+  },
+
+  // Copilot: List this outlet's cash exchanges, newest first.
+  listCashExchanges: function (payload, ctx) {
+    var session = requirePermission_(payload, 'deposits');
+    var outlet = String(session.outlet || '').trim();
+    if (!outlet) return apiFail('No outlet is assigned to this account.', 'EXCHANGE_NO_OUTLET');
+    var rows = cashExchanges_(outlet).map(function (x) {
+      var row = Object.assign({}, x, { at: x.at.toISOString() });
+      delete row.outlet;
+      return row;
+    }).reverse();
+    return apiOk({ rows: rows }, 'CASH_EXCHANGES_OK');
+  },
 
   // Copilot: Load everything the shift handover form needs for the caller's outlet:
   // expected cash in hand, today's kitchen remaining counts, the staff who can
@@ -47,6 +121,7 @@ var ShiftWorker = {
       asOf: now.toISOString(),
       expectedCash: cash.expected,
       expectedCashBreakdown: cash,
+      otherCash: ReportingWorker.otherCashInDrawer(outlet, now, cash),
       kitchen: this._kitchenItems_(outlet, now),
       staff: this._staff_(outlet, session.username),
       todayReports: this._reportsFor_(outlet, businessDate)
@@ -80,7 +155,10 @@ var ShiftWorker = {
 
     var now = new Date();
     var businessDate = getBusinessDateKey(now);
-    var expected = this._expectedCash_(outlet, now).expected;
+    var cash = this._expectedCash_(outlet, now);
+    var expected = cash.expected;
+    var other = this._otherCash_(payload.otherCash, ReportingWorker.otherCashInDrawer(outlet, now, cash));
+    if (other.error) return apiFail(other.error, 'SHIFT_BAD_CASH');
 
     // Every kitchen item must be either confirmed as correct or given a real count.
     var sent = {};
@@ -115,7 +193,7 @@ var ShiftWorker = {
     var variance = roundMoney_(counted - expected);
 
     Repo.ensureTable('SHIFT_REPORTS', SHIFT_REPORT_HEADERS);
-    Repo.appendObjects('SHIFT_REPORTS', {
+    var record = {
       'Report ID': reportId,
       'Submitted At': now,
       'Business Date': businessDate,
@@ -130,7 +208,12 @@ var ShiftWorker = {
       'Kitchen Details': JSON.stringify(details),
       'Notes': notes,
       'Request ID': requestId
-    });
+    };
+    if (other.rows.length) {
+      Repo.ensureColumn('SHIFT_REPORTS', SHIFT_OTHER_CASH_HEADER);
+      record[SHIFT_OTHER_CASH_HEADER] = JSON.stringify(other.rows);
+    }
+    Repo.appendObjects('SHIFT_REPORTS', record);
 
     var summary = {
       reportId: reportId,
@@ -142,6 +225,7 @@ var ShiftWorker = {
       expectedCash: expected,
       countedCash: counted,
       cashVariance: variance,
+      otherCash: other.rows,
       kitchenItems: details.length,
       kitchenDetails: details,
       kitchenMismatches: details.filter(function (d) { return d.diff !== 0; }),
@@ -154,6 +238,36 @@ var ShiftWorker = {
   /** Today's cash in the drawer for the outlet, with the figures it is made of. */
   _expectedCash_: function (outlet, now) {
     return ReportingWorker.cashInDrawer(outlet, now);
+  },
+
+  /**
+   * Checks the counts of the other currencies: required when that cash moved today,
+   * optional otherwise (blank = not counted). Expected amounts are the server's.
+   * @return {{ rows: Array } | { error: string }}
+   */
+  _otherCash_: function (sent, expectedList) {
+    var counts = {};
+    (Array.isArray(sent) ? sent : []).forEach(function (c) {
+      if (c && c.countedCash !== '' && c.countedCash != null) counts[String(c.currency || '').trim().toUpperCase()] = Number(c.countedCash);
+    });
+    var rows = [];
+    for (var i = 0; i < expectedList.length; i++) {
+      var code = expectedList[i].currency;
+      var given = Object.prototype.hasOwnProperty.call(counts, code);
+      if (!given && !expectedList[i].active) continue;
+      if (!given || !isFinite(counts[code]) || counts[code] < 0) {
+        return { error: 'Enter the ' + code + ' cash you counted (0 or more). Reload the app if there is no field for it.' };
+      }
+      rows.push({
+        currency: code,
+        expectedCash: expectedList[i].expected,
+        countedCash: roundMoney_(counts[code], code),
+        cashVariance: roundMoney_(counts[code] - expectedList[i].expected, code)
+      });
+      delete counts[code];
+    }
+    var unknown = Object.keys(counts)[0];
+    return unknown !== undefined ? { error: 'This outlet does not accept ' + (unknown || 'that currency') + '.' } : { rows: rows };
   },
 
   /** Today's kitchen remaining per cooking product (same as Kitchen → Today). */
@@ -241,6 +355,8 @@ var ShiftWorker = {
     var at = r['Submitted At'];
     var details = [];
     try { details = JSON.parse(String(r['Kitchen Details'] || '[]')) || []; } catch (e) { details = []; }
+    var otherCash = [];
+    try { otherCash = JSON.parse(String(r[SHIFT_OTHER_CASH_HEADER] || '[]')) || []; } catch (e2) { otherCash = []; }
     return {
       reportId: String(r['Report ID'] || ''),
       submittedAt: at instanceof Date ? at.toISOString() : String(at || ''),
@@ -251,6 +367,7 @@ var ShiftWorker = {
       expectedCash: Number(r['Expected Cash']) || 0,
       countedCash: Number(r['Counted Cash']) || 0,
       cashVariance: Number(r['Cash Variance']) || 0,
+      otherCash: otherCash,
       kitchenItems: Number(r['Kitchen Items']) || details.length,
       kitchenDetails: details,
       kitchenMismatches: details.filter(function (d) { return Number(d.diff) !== 0; }),

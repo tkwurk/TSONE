@@ -27,6 +27,10 @@ export function submitCheckout(
       isLeftover: i.isLeftover ?? false,
       originalPrice: i.originalPrice,
       isVariableQuantity: i.isVariableQuantity ?? false,
+      // The server checks the currency against the product; it does not trust it.
+      currency: i.currency,
+      catalogCode: i.code,
+      isCustom: i.isCustom,
     })),
     payment: decision.payment,
     total: decision.total,
@@ -116,10 +120,11 @@ export function recordDiscountExpense(
   payment: string,
   orderRef: string,
   auth: AuthContext,
+  currency?: string,
 ): Promise<ApiEnvelope<unknown>> {
   const date = localDate()
   return rpc('recordExpenseSecure', [
-    { amount, account: 'Discount', payment, note: orderRef, date, _authContext: auth },
+    { amount, account: 'Discount', payment, note: orderRef, date, currency, _authContext: auth },
   ])
 }
 
@@ -131,7 +136,7 @@ export function saveMissedOrders(
 ): Promise<ApiEnvelope<unknown>> {
   const missedData = JSON.stringify({
     orderNumber,
-    items: items.map((i) => ({ name: i.name, qty: i.qty, price: i.price, category: i.category ?? '' })),
+    items: items.map((i) => ({ name: i.name, qty: i.qty, price: i.price, category: i.category ?? '', currency: i.currency })),
   })
   return rpc('saveMissedOrdersSecure', [{ missedData, _authContext: auth }])
 }

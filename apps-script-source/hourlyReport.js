@@ -28,6 +28,7 @@ function sendSalesReportHTML() {
 
   var lastRow = ordersSheet.getLastRow();
   var today = now;
+  var todayStr = Utilities.formatDate(now, tz, "dd-MM-yyyy");
   var startRow = null;
 
   // Scan timestamps once
@@ -55,9 +56,11 @@ function sendSalesReportHTML() {
 
   } else {
     // Pull all needed columns in one go
-    var data = ordersSheet.getRange(startRow, 1, lastRow - startRow + 1, 12).getValues();
-    var dailySummaryMap = {};
-    var lastHourSummaryMap = {};
+    var width = Math.max(12, ordersSheet.getLastColumn());
+    var data = ordersSheet.getRange(startRow, 1, lastRow - startRow + 1, width).getValues();
+    var currencyCol = currencyColIndex_(ordersSheet.getRange(1, 1, 1, width).getValues()[0]);
+    // One summary per currency ('' = the main one). Currencies are never added together.
+    var summaries = {};
     var currentHour = now.getHours();
 
     data.forEach(function(row) {
@@ -73,6 +76,10 @@ function sendSalesReportHTML() {
         var total = Number(row[6]);
         var navcat = row[11];
         var key = navcat + "|" + item;
+        var currency = rowCurrency_(row, currencyCol);
+        if (!summaries[currency]) summaries[currency] = { daily: {}, lastHour: {} };
+        var dailySummaryMap = summaries[currency].daily;
+        var lastHourSummaryMap = summaries[currency].lastHour;
 
         if (!dailySummaryMap[key]) dailySummaryMap[key] = {item:item, navcat:navcat, qty:0, total:0};
         dailySummaryMap[key].qty += qty;
@@ -86,25 +93,29 @@ function sendSalesReportHTML() {
       }
     });
 
-    // Convert maps to arrays and sort
-    var dailySummary = Object.values(dailySummaryMap).sort(function(a, b) {
-      var catCompare = a.navcat.localeCompare(b.navcat);
-      if (catCompare !== 0) return catCompare;
-      return a.item.localeCompare(b.item);
-    });
-
-    var lastHourSummary = Object.values(lastHourSummaryMap).sort(function(a, b) {
-      var catCompare = a.navcat.localeCompare(b.navcat);
-      if (catCompare !== 0) return catCompare;
-      return a.item.localeCompare(b.item);
-    });
+    // Convert a map to a sorted array
+    var sorted = function(map, currency) {
+      return roundAmounts_(Object.values(map), currency).sort(function(a, b) {
+        var catCompare = String(a.navcat).localeCompare(String(b.navcat));
+        if (catCompare !== 0) return catCompare;
+        return String(a.item).localeCompare(String(b.item));
+      });
+    };
 
     // Build HTML body
     var bodyParts = [];
-    var todayStr = Utilities.formatDate(now, tz, "dd-MM-yyyy");
 
     bodyParts.push("<p>Hello Team,</p>");
     bodyParts.push("<p>Here’s the sales summary for " + tOutlet +" <b>" + todayStr + "</b>:</p>");
+
+    var codes = Object.keys(summaries).sort();
+    var several = codes.some(function(code) { return code; });
+    codes.forEach(function(currency) {
+    var code = currency || outletCurrency_().code;
+    var amount = function(n) { return (several ? code + " " : "") + roundAmounts_(n, currency); };
+    var dailySummary = sorted(summaries[currency].daily, currency);
+    var lastHourSummary = sorted(summaries[currency].lastHour, currency);
+    if (several) bodyParts.push("<h2>" + code + "</h2>");
 
     // Last hour section
     bodyParts.push("<h3>Last 2 Hours Item Sales (" + currentHour + ":00)</h3>");
@@ -119,7 +130,7 @@ function sendSalesReportHTML() {
     });
     bodyParts.push(lastHourRows.join(""));
     bodyParts.push("</table>");
-    bodyParts.push("<p><b>Total for Last Hour:</b> Qty: " + totalHourQty + " | Sales: " + totalHourSales + "</p>");
+    bodyParts.push("<p><b>Total for Last Hour:</b> Qty: " + totalHourQty + " | Sales: " + amount(totalHourSales) + "</p>");
 
     // Daily section
     bodyParts.push("<h3>Daily Item Sales (All Sales Today)</h3>");
@@ -134,7 +145,8 @@ function sendSalesReportHTML() {
     });
     bodyParts.push(dailyRows.join(""));
     bodyParts.push("</table>");
-    bodyParts.push("<p><b>Daily Totals:</b> Qty: " + totalDayQty + " | Sales: " + totalDaySales + "</p>");
+    bodyParts.push("<p><b>Daily Totals:</b> Qty: " + totalDayQty + " | Sales: " + amount(totalDaySales) + "</p>");
+    });
 
     bodyParts.push("<p>Best regards,<br>Sales Bot</p>");
 

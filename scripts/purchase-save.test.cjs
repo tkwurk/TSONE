@@ -44,6 +44,8 @@ function setup(options = {}) {
   })
   vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'repo.gs'), 'utf8'), context)
   vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'purchases.js'), 'utf8'), context)
+  vm.runInContext(readFileSync(path.join(__dirname, '..', 'apps-script-source', 'currency.gs'), 'utf8'), context, { filename: 'currency.gs' })
+  Object.assign(context, { outletCurrency_: () => ({ code: 'IDR', decimals: 0, defined: true }), extraCurrenciesOn_: () => false }) // a rupiah outlet
   context.Repo.adapter = {
     getValues(name) {
       if (name === 'Accounts') return accounts.map((r) => r.slice())

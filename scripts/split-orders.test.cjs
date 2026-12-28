@@ -8,7 +8,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const { test } = require('node:test')
 
-const FILES = ['config.js', 'utils.js', 'accounts.js', 'splitPayments.js', 'orders.js', 'cashManagement.js', 'cashDailyReport.js', 'cashWarehouse.js', 'salesReports.js', 'adminOrders.js', 'depositCheck.js', 'spreadsheetAppAdapter.gs', 'repo.gs', 'reportingWorker.gs']
+const FILES = ['config.js', 'utils.js', 'accounts.js', 'splitPayments.js', 'currency.gs', 'orders.js', 'cashManagement.js', 'cashDailyReport.js', 'cashWarehouse.js', 'salesReports.js', 'adminOrders.js', 'depositCheck.js', 'spreadsheetAppAdapter.gs', 'repo.gs', 'reportingWorker.gs']
 const src = (f) => readFileSync(path.join(__dirname, '..', 'apps-script-source', f), 'utf8')
 const plain = (x) => JSON.parse(JSON.stringify(x))
 const colNo = (s) => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0)

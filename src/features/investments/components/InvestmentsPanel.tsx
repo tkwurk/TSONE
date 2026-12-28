@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { getCurrency } from '@/lib/currency'
+import { currencyOf, lineTotal, sumByCurrency } from '@/lib/currency'
+import { useExtraCurrencies } from '@/features/adminOrders/useExtraCurrencies'
+import { CurrencyField } from '@/features/adminOrders/components/CurrencyField'
 import { fetchPaymentMethodsForModule, paymentIcon } from '@/features/checkout'
 import type { PaymentMethod } from '@/features/checkout'
 import type { Account } from '@/features/purchasing'
@@ -11,9 +13,11 @@ import { fetchInvestmentAccounts, fetchInvestmentTransactions, recordInvestment,
 type Tab = 'record' | 'report'
 type Msg = { tone: 'info' | 'error'; text: string }
 
+const totalsOf = (list: InvestmentTx[]) => sumByCurrency(list, (x) => x.total || 0, (x) => x.currency)
+
 /** Investments tab — mirrors ui_showInvestmentReport.html (record + report). */
 export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
-  const { t, fmtMoney, fmtNum } = useI18n()
+  const { t, fmtMoney, fmtTotals, fmtNum } = useI18n()
   const [tab, setTab] = useState<Tab>('record')
   const [msg, setMsg] = useState<Msg | null>(null)
 
@@ -23,6 +27,9 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
   const [detail, setDetail] = useState('')
   const [qty, setQty] = useState('1')
   const [unitPrice, setUnitPrice] = useState('')
+  /** Currency of the investment being recorded; '' = the main currency. */
+  const [currency, setCurrency] = useState('')
+  const extraCurrencies = useExtraCurrencies(auth)
   const [method, setMethod] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -48,7 +55,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
     loadTx()
   }, [loadForm, loadTx])
 
-  const total = (Number(qty) || 0) * (Number(unitPrice) || 0)
+  const total = lineTotal(Number(unitPrice) || 0, Number(qty) || 0, currency)
 
   const submit = async () => {
     if (!account) return setMsg({ tone: 'error', text: t('inv.noAccount') })
@@ -56,10 +63,10 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
     if (!(Number(qty) > 0) || !(Number(unitPrice) > 0)) return setMsg({ tone: 'error', text: t('inv.invalid') })
     if (!method) return setMsg({ tone: 'error', text: t('purch.noMethods') })
     setSaving(true)
-    const r = await recordInvestment({ detail: detail.trim(), qty: Number(qty), unitPrice: Number(unitPrice), account, payment: method }, auth)
+    const r = await recordInvestment({ detail: detail.trim(), qty: Number(qty), unitPrice: Number(unitPrice), account, payment: method, currency }, auth)
     setSaving(false)
     if (r.ok) {
-      setMsg({ tone: 'info', text: `${t('inv.saved')} — ${fmtMoney(total)}` })
+      setMsg({ tone: 'info', text: `${t('inv.saved')} — ${fmtMoney(total, currency)}` })
       setDetail('')
       setQty('1')
       setUnitPrice('')
@@ -68,14 +75,16 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
   }
 
   const grouped = useMemo(() => {
-    const map = new Map<string, number>()
+    const map = new Map<string, InvestmentTx[]>()
     for (const tx of txs) {
       const k = group === 'account' ? tx.account || '—' : group === 'category' ? tx.category || '—' : (tx.date || '').slice(0, 7) || '—'
-      map.set(k, (map.get(k) ?? 0) + (tx.total || 0))
+      map.set(k, [...(map.get(k) ?? []), tx])
     }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1])
+    // One total per currency, never added together; largest main-currency total first.
+    const main = (x: { totals: ReturnType<typeof totalsOf> }) => x.totals.find((c) => !c.currency)?.total ?? 0
+    return Array.from(map, ([k, list]) => ({ k, totals: totalsOf(list) })).sort((a, b) => main(b) - main(a))
   }, [txs, group])
-  const grandTotal = txs.reduce((s, x) => s + (x.total || 0), 0)
+  const grandTotals = totalsOf(txs)
 
   return (
     <Panel title={`💎 ${t('nav.investments')}`}>
@@ -102,6 +111,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
                 ))}
               </Select>
             </Field>
+            <CurrencyField extras={extraCurrencies} value={currency} onChange={setCurrency} />
             <Field label={t('inv.detail')}>
               <TextInput value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={80} />
             </Field>
@@ -109,7 +119,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
               <TextInput type="number" inputMode="decimal" min={0} step="any" value={qty} onChange={(e) => setQty(e.target.value)} />
             </Field>
             <Field label={t('inv.unitPrice')}>
-              <TextInput type="number" inputMode={getCurrency().decimals ? 'decimal' : 'numeric'} min={0} step="any" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
+              <TextInput type="number" inputMode={currencyOf(currency).decimals ? 'decimal' : 'numeric'} min={0} step="any" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
             </Field>
           </FormRow>
           <h4 className="muted">💳 {t('pay.method')}</h4>
@@ -123,7 +133,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
           </div>
           <div className="checkout-total">
             <span>{t('checkout.total')}</span>
-            <span>{fmtMoney(total)}</span>
+            <span>{fmtMoney(total, currency)}</span>
           </div>
           <div className="actions">
             <Button onClick={submit} disabled={saving}>
@@ -149,15 +159,15 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
               {loadingTx ? t('common.loading') : '↻'}
             </Button>
           </div>
-          <Stats items={[{ label: t('inv.total'), value: fmtMoney(grandTotal) }, { label: t('inv.count'), value: fmtNum(txs.length) }]} />
+          <Stats items={[{ label: t('inv.total'), value: fmtTotals(grandTotals) }, { label: t('inv.count'), value: fmtNum(txs.length) }]} />
           <DataTable
             exportName="investments-grouped"
-            rows={grouped.map(([k, v]) => ({ k, v }))}
+            rows={grouped}
             rowKey={(r) => String(r.k)}
             empty={t('inv.none')}
             columns={[
               { key: 'k', label: t('inv.group') },
-              { key: 'v', label: t('inv.total'), align: 'right', render: (r) => fmtMoney(Number(r.v)) },
+              { key: 'v', label: t('inv.total'), align: 'right', render: (r) => fmtTotals(r.totals) },
             ]}
           />
           <h4 className="muted">{t('inv.transactions')}</h4>
@@ -171,7 +181,7 @@ export function InvestmentsPanel({ auth }: { auth: AuthContext }) {
               { key: 'product', label: t('inv.detail') },
               { key: 'account', label: t('dep.account') },
               { key: 'qty', label: t('purch.qty'), align: 'right' },
-              { key: 'total', label: t('inv.total'), align: 'right', render: (r) => fmtMoney(Number(r.total) || 0) },
+              { key: 'total', label: t('inv.total'), align: 'right', render: (r) => fmtMoney(Number(r.total) || 0, (r as unknown as InvestmentTx).currency) },
             ]}
           />
         </>

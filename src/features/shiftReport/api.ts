@@ -16,6 +16,31 @@ export interface ShiftStaff {
   name: string
 }
 
+/** Cash of one other currency in a saved report. */
+export interface ShiftOtherCash {
+  currency: string
+  expectedCash: number
+  countedCash: number
+  cashVariance: number
+}
+
+/** What expected cash is made of: today's cash only (server-computed). */
+export interface ShiftCashBreakdown {
+  cashSales: number
+  cashExpenses: number
+  cashPurchases: number
+  cashDeposits: number
+  cashExchanged?: number
+  stale?: boolean
+}
+
+/** Expected cash of one other currency. `active` = it moved today, so it must be counted. */
+export interface ShiftExpectedOther extends ShiftCashBreakdown {
+  currency: string
+  expected: number
+  active: boolean
+}
+
 export interface ShiftReportRow {
   reportId: string
   submittedAt: string
@@ -24,6 +49,7 @@ export interface ShiftReportRow {
   expectedCash: number
   countedCash: number
   cashVariance: number
+  otherCash?: ShiftOtherCash[]
   kitchenMismatches: number
 }
 
@@ -32,14 +58,9 @@ export interface ShiftReportBundle {
   businessDate: string
   asOf: string
   expectedCash: number
-  /** What expected cash is made of: today's cash only (server-computed). */
-  expectedCashBreakdown?: {
-    cashSales: number
-    cashExpenses: number
-    cashPurchases: number
-    cashDeposits: number
-    stale?: boolean
-  }
+  expectedCashBreakdown?: ShiftCashBreakdown
+  /** Other currencies to count, each on its own. */
+  otherCash?: ShiftExpectedOther[]
   kitchen: ShiftKitchenItem[]
   staff: ShiftStaff[]
   todayReports: ShiftReportRow[]
@@ -64,6 +85,7 @@ export interface ShiftReportSummary {
   expectedCash: number
   countedCash: number
   cashVariance: number
+  otherCash?: ShiftOtherCash[]
   kitchenItems: number
   kitchenMismatches: ShiftKitchenMismatch[]
   /** Every kitchen line (system vs. actual), when the server sends it. */
@@ -71,8 +93,19 @@ export interface ShiftReportSummary {
   notes: string
 }
 
+type CashFigures = Pick<ShiftReportSummary, 'expectedCash' | 'countedCash' | 'cashVariance' | 'otherCash'>
+
+/** A report's cash per currency, the main one (code '') first. Never added together. */
+export const cashOf = (r: CashFigures): ShiftOtherCash[] => [
+  { currency: '', expectedCash: r.expectedCash, countedCash: r.countedCash, cashVariance: r.cashVariance },
+  ...(r.otherCash ?? []),
+]
+
+export const hasCashDifference = (r: CashFigures) => cashOf(r).some((c) => c.cashVariance !== 0)
+
 export interface ShiftReportSubmission {
   countedCash: number
+  otherCash?: { currency: string; countedCash: number }[]
   cashConfirmed: boolean
   receiverId: string
   /** Each item is either confirmed as correct, or given the real count. */

@@ -359,8 +359,13 @@ function saveProductSecure(params) {
     product.PRODUCTCODE = generateProductCode_(product);
     if (!product.PRODUCTCODE) return apiFail('Product name must contain letters or numbers.', 'PRODUCT_INVALID');
 
+    // Stored blank for the main currency; refused when the outlet does not accept it.
+    var currency = storedCurrency_(product.CURRENCY);
+    product.CURRENCY = currency;
+
     var sheet = getGlobalSpreadsheet().getSheetByName(SHEETS.PRODUCTS);
     if (!sheet) return apiFail('Products sheet not found.', 'PRODUCTS_SHEET_MISSING');
+    if (currency) Repo.ensureColumn('PRODUCTS', 'CURRENCY');
 
     if (typeof ensureProductCookingColumns === 'function') ensureProductCookingColumns();
     if (typeof ensureProductActiveColumn === 'function') ensureProductActiveColumn();
@@ -396,6 +401,7 @@ function saveProductSecure(params) {
     }
 
     sheet.appendRow(newRow);
+    clearProductCurrencies_();
     if (typeof writeAuditLog_ === 'function') {
       writeAuditLog_(session.username, 'CREATE_PRODUCT', product.PRODUCTCODE || product.NAME, JSON.stringify(product), session.outlet);
     }
@@ -425,6 +431,10 @@ function updateProductFieldsSecure(params) {
     var activeVal    = setActive ? params.active.toString().trim().toUpperCase() : null;
 
     if (!productCode) return apiFail('productCode is required.', 'PRODUCT_INVALID');
+    var newCurrency = params.currency !== undefined && params.currency !== null ? storedCurrency_(params.currency) : null;
+    // The old price would silently mean another amount in the new currency.
+    if (newCurrency !== null && newPrice === null) return apiFail('Enter the price together with the currency.', 'PRODUCT_INVALID');
+    if (newCurrency) Repo.ensureColumn('PRODUCTS', 'CURRENCY');
 
     if (typeof ensureProductActiveColumn === 'function') ensureProductActiveColumn();
     var sheet = getGlobalSpreadsheet().getSheetByName(SHEETS.PRODUCTS);
@@ -440,6 +450,7 @@ function updateProductFieldsSecure(params) {
     var buyPriceIdx  = headers.indexOf('BUYPRICE');
     var imageIdx     = headers.indexOf('IMAGEFILEID');
     var activeIdx    = headers.indexOf('ACTIVE');
+    var currencyIdx  = headers.indexOf('CURRENCY');
 
     var newImage = (params.imageFileId !== undefined && params.imageFileId !== null) ? params.imageFileId.toString().trim() : null;
 
@@ -458,6 +469,8 @@ function updateProductFieldsSecure(params) {
         if (isBuy && buyPriceIdx >= 0) sheet.getRange(rowNum, buyPriceIdx + 1).setValue(newPrice);
         else if (!isBuy && priceIdx >= 0) sheet.getRange(rowNum, priceIdx + 1).setValue(newPrice);
       }
+      if (newCurrency !== null && currencyIdx >= 0) sheet.getRange(rowNum, currencyIdx + 1).setValue(newCurrency);
+      clearProductCurrencies_();
       if (newImage !== null && imageIdx >= 0) sheet.getRange(rowNum, imageIdx + 1).setValue(newImage);
       if (activeIdx >= 0 && (softDelete || setActive)) {
         if (softDelete || activeVal === 'N') {

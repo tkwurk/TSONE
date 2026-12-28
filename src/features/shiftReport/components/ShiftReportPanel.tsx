@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { AuthContext } from '@/services/api'
 import { Badge, Button, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs, TextArea, TextInput } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { getCurrency } from '@/lib/currency'
+import { currencyOf } from '@/lib/currency'
 import { fmtTimeOnly } from '@/lib/dates'
 import {
+  cashOf,
   getShiftReport,
   newShiftRequestId,
   submitShiftReport,
+  type ShiftCashBreakdown,
   type ShiftKitchenItem,
   type ShiftReportBundle,
   type ShiftReportRow,
@@ -56,6 +58,8 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
   const [error, setError] = useState('')
 
   const [counted, setCounted] = useState('')
+  /** Counts of the other currencies, by code. */
+  const [countedOther, setCountedOther] = useState<Record<string, string>>({})
   const [receiverId, setReceiverId] = useState('')
   const [cashConfirmed, setCashConfirmed] = useState(false)
   const [checks, setChecks] = useState<Record<string, KitchenCheck>>({})
@@ -90,8 +94,15 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
   })
   const receiverName = bundle?.staff.find((s) => s.id === receiverId)?.name ?? ''
 
+  const otherCash = bundle?.otherCash ?? []
+  const otherCount = (code: string) => (countedOther[code] ?? '').trim()
+
   const missing: string[] = []
-  if (counted.trim() === '' || !(Number(counted) >= 0)) missing.push(t('shift.needCash'))
+  if (counted.trim() === '' || !(Number(counted) >= 0)) missing.push(t('shift.needCash') + (otherCash.length ? ` (${currencyOf().code})` : ''))
+  for (const c of otherCash) {
+    const v = otherCount(c.currency)
+    if (v === '' ? c.active : !(Number(v) >= 0)) missing.push(`${t('shift.needCash')} (${c.currency})`)
+  }
   if (!receiverId) missing.push(t('shift.needReceiver'))
   if (!cashConfirmed) missing.push(t('shift.needConfirm'))
   if (pendingKitchen.length) missing.push(`${t('shift.needKitchen')} (${pendingKitchen.length})`)
@@ -103,6 +114,13 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
     const r = await submitShiftReport(
       {
         countedCash: Number(counted),
+        ...(otherCash.length
+          ? {
+              otherCash: otherCash
+                .filter((c) => otherCount(c.currency) !== '')
+                .map((c) => ({ currency: c.currency, countedCash: Number(otherCount(c.currency)) })),
+            }
+          : {}),
         cashConfirmed,
         receiverId,
         kitchen: kitchen.map((k) => {
@@ -123,12 +141,24 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
   const startNew = () => {
     setSaved(null)
     setCounted('')
+    setCountedOther({})
     setReceiverId('')
     setCashConfirmed(false)
     setChecks({})
     setNotes('')
     load()
   }
+
+  const breakdown = (b: ShiftCashBreakdown, currency?: string) => (
+    <p className="muted">
+      {t('shift.expectedToday')}: {t('shift.cashSales')} {fmtMoney(b.cashSales, currency)}
+      {' − '}{t('shift.cashExpenses')} {fmtMoney(b.cashExpenses, currency)}
+      {' − '}{t('shift.cashPurchases')} {fmtMoney(b.cashPurchases, currency)}
+      {' − '}{t('shift.cashDeposits')} {fmtMoney(b.cashDeposits, currency)}
+      {b.cashExchanged ? ` + ${t('exch.netShort')} ${fmtMoney(b.cashExchanged, currency)}` : ''}
+      {b.stale ? ` · ${t('cashDaily.stale')}` : ''}
+    </p>
+  )
 
   if (saved) {
     return (
@@ -163,27 +193,39 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
         <>
           <section className="shift__section">
             <h3>💵 {t('shift.cash')}</h3>
+            {otherCash.length > 0 && <h4>{currencyOf().code}</h4>}
             <Stats items={[{ label: t('shift.expectedCash'), value: fmtMoney(bundle.expectedCash) }]} />
-            {bundle.expectedCashBreakdown && (
-              <p className="muted">
-                {t('shift.expectedToday')}: {t('shift.cashSales')} {fmtMoney(bundle.expectedCashBreakdown.cashSales)}
-                {' − '}{t('shift.cashExpenses')} {fmtMoney(bundle.expectedCashBreakdown.cashExpenses)}
-                {' − '}{t('shift.cashPurchases')} {fmtMoney(bundle.expectedCashBreakdown.cashPurchases)}
-                {' − '}{t('shift.cashDeposits')} {fmtMoney(bundle.expectedCashBreakdown.cashDeposits)}
-                {bundle.expectedCashBreakdown.stale ? ` · ${t('cashDaily.stale')}` : ''}
-              </p>
-            )}
+            {bundle.expectedCashBreakdown && breakdown(bundle.expectedCashBreakdown)}
+            {otherCash.map((c) => (
+              <Fragment key={c.currency}>
+                <h4>{c.currency}</h4>
+                <Stats items={[{ label: t('shift.expectedCash'), value: fmtMoney(c.expected, c.currency) }]} />
+                {breakdown(c, c.currency)}
+              </Fragment>
+            ))}
             <FormRow>
-              <Field label={t('shift.countedCash')}>
+              <Field label={t('shift.countedCash') + (otherCash.length ? ` (${currencyOf().code})` : '')}>
                 <TextInput
                   type="number"
-                  inputMode={getCurrency().decimals ? 'decimal' : 'numeric'}
+                  inputMode={currencyOf().decimals ? 'decimal' : 'numeric'}
                   min={0}
                   step="any"
                   value={counted}
                   onChange={(e) => setCounted(e.target.value)}
                 />
               </Field>
+              {otherCash.map((c) => (
+                <Field key={c.currency} label={`${t('shift.countedCash')} (${c.currency})${c.active ? '' : ` — ${t('shift.optional')}`}`}>
+                  <TextInput
+                    type="number"
+                    inputMode={currencyOf(c.currency).decimals ? 'decimal' : 'numeric'}
+                    min={0}
+                    step="any"
+                    value={countedOther[c.currency] ?? ''}
+                    onChange={(e) => setCountedOther((prev) => ({ ...prev, [c.currency]: e.target.value }))}
+                  />
+                </Field>
+              ))}
               <Field label={t('shift.handedTo')}>
                 <Select value={receiverId} onChange={(e) => setReceiverId(e.target.value)}>
                   <option value="">{t('shift.chooseReceiver')}</option>
@@ -282,12 +324,17 @@ function ShiftReportForm({ auth }: { auth: AuthContext }) {
                   { key: 'submittedAt', label: t('shift.time'), render: (r) => fmtTimeOnly(r.submittedAt) },
                   { key: 'submittedBy', label: t('shift.submittedBy') },
                   { key: 'handedTo', label: t('shift.handedTo') },
-                  { key: 'countedCash', label: t('shift.countedCash'), align: 'right', render: (r) => fmtMoney(r.countedCash) },
+                  { key: 'countedCash', label: t('shift.countedCash'), align: 'right', render: (r) => cashOf(r).map((c) => fmtMoney(c.countedCash, c.currency)).join(' + ') },
                   {
                     key: 'cashVariance',
                     label: t('shift.variance'),
                     align: 'right',
-                    render: (r) => <Badge tone={r.cashVariance === 0 ? 'ok' : 'bad'}>{fmtMoney(r.cashVariance)}</Badge>,
+                    render: (r) =>
+                      cashOf(r).map((c) => (
+                        <Fragment key={c.currency}>
+                          <Badge tone={c.cashVariance === 0 ? 'ok' : 'bad'}>{fmtMoney(c.cashVariance, c.currency)}</Badge>{' '}
+                        </Fragment>
+                      )),
                   },
                   { key: 'kitchenMismatches', label: t('shift.kitchenDiffs'), align: 'right' },
                 ]}

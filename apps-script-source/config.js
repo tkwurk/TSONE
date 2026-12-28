@@ -35,6 +35,7 @@ var SHEETS = {
   USERS: "Users",
   PEOPLE: "People",
   SHIFT_REPORTS: "ShiftReports",
+  CASH_EXCHANGES: "CashExchanges",
   PUSH_SUBSCRIPTIONS: "PushSubscriptions",
   CASH_WAREHOUSE: "DailyCashWarehouse",
   WAREHOUSE_STATE: "WarehouseState",

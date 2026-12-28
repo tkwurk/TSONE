@@ -84,9 +84,61 @@ function readRowsForDay_(sheet, dateHeaderRe, startOfDay, endOfDay) {
   };
 }
 
+/**
+ * Sales of one day. The amounts are the main currency's; every other currency with
+ * activity that day has its own summary of the same shape in `currencies`
+ * ([{ currency: 'USD', … }]). Currencies are never added together.
+ */
 function getSalesSummaryByDate(params) {
+  // Legacy format: getSalesSummaryByDate(dateString, deviceId, username)
+  if (arguments.length >= 3) {
+    params = { dateString: arguments[0], _authContext: { deviceId: arguments[1], username: arguments[2] } };
+  }
+  const reader = dayRowsByCurrency_();
+  const main = JSON.parse(salesSummaryForCurrency_(params, '', reader));
+  const synced = { ok: !!main.cash && !main.cash.stale };
+  // A currency that was only exchanged that day still has cash to show.
+  const auth = (params && params._authContext) || {};
+  const exchanged = main.cash
+    ? cashExchangeMoves_((getUserSessionEnhanced(auth.deviceId, auth.username) || {}).outlet)
+      .filter(m => m.currency && CashWarehouse._dayKey_(m.at) === main.cash.from).map(m => m.currency)
+    : [];
+  main.currencies = [...new Set(reader.codes().concat(exchanged))].sort().map(code =>
+    Object.assign(JSON.parse(salesSummaryForCurrency_(params, code, reader, synced)), { currency: code }));
+  return JSON.stringify(main);
+}
+
+/** readRowsForDay_ limited to one currency; reads each sheet once and remembers the other currencies it saw. */
+function dayRowsByCurrency_() {
+  const days = {};
+  const seen = {};
+  return {
+    read: function (sheet, dateHeaderRe, startOfDay, endOfDay, currency) {
+      const name = sheet.getName();
+      const day = days[name] || (days[name] = readRowsForDay_(sheet, dateHeaderRe, startOfDay, endOfDay));
+      const col = currencyColIndex_(day.headers);
+      if (col < 0) return currency ? { headers: day.headers, rows: [] } : day;
+      const dateIdx = day.headers.findIndex(h => h && dateHeaderRe.test(h));
+      return {
+        headers: day.headers,
+        rows: day.rows.filter(row => {
+          const code = rowCurrency_(row, col);
+          if (code && !seen[code]) {
+            // Rows of other days are included when the sheet is not sorted by date.
+            const when = dateIdx >= 0 ? new Date(row[dateIdx]) : null;
+            if (when && when >= startOfDay && when <= endOfDay) seen[code] = true;
+          }
+          return code === currency;
+        })
+      };
+    },
+    codes: function () { return Object.keys(seen).sort(); }
+  };
+}
+
+/** The day's summary (JSON) for one currency: '' = the main currency. */
+function salesSummaryForCurrency_(params, currency, reader, synced) {
   try {
-    // Handle both SecurityWrapper format and legacy direct calls
     let dateString, deviceId, username;
     
     if (params && typeof params === 'object' && params._authContext) {
@@ -94,11 +146,6 @@ function getSalesSummaryByDate(params) {
       dateString = params.dateString || params.date;
       deviceId = params._authContext.deviceId;
       username = params._authContext.username;
-    } else if (arguments.length >= 3) {
-      // Legacy format: getSalesSummaryByDate(dateString, deviceId, username)
-      dateString = arguments[0];
-      deviceId = arguments[1];
-      username = arguments[2];
     } else if (typeof params === 'string') {
       // Simple call with just date string - this is the problematic case
       dateString = params;
@@ -212,7 +259,7 @@ function getSalesSummaryByDate(params) {
     let dateFilteredRows = 0;
 
     const ORDER_DATE_RE = /timestamp|date|tanggal|waktu|time/i;
-    const dayOrders = readRowsForDay_(sheet, ORDER_DATE_RE, targetStartOfDay, targetEndOfDay);
+    const dayOrders = reader.read(sheet, ORDER_DATE_RE, targetStartOfDay, targetEndOfDay, currency);
 
     dayOrders.rows.forEach((row, index) => {
       processedRows++;
@@ -276,7 +323,7 @@ function getSalesSummaryByDate(params) {
       const productCode = row[productCodeIdx] || (category + '_' + itemName).replace(/\s+/g, '_').toUpperCase();
 
       // Calculate actual sales amount using quantity × price
-      const calculatedTotal = qty * price;
+      const calculatedTotal = moneyLineTotal_(qty, price, currency);
       const salesAmount = calculatedTotal > 0 ? calculatedTotal : total; // Use calculated amount, fallback to stored total
 
       // Skip only if missing essential data (allow zero sales amount for items like "Ayam Sisa")
@@ -362,7 +409,7 @@ function getSalesSummaryByDate(params) {
     try {
       const depositSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.DEPOSITS);
       if (depositSheet) {
-        const dayDeposits = readRowsForDay_(depositSheet, /date|timestamp/i, targetStartOfDay, targetEndOfDay);
+        const dayDeposits = reader.read(depositSheet, /date|timestamp/i, targetStartOfDay, targetEndOfDay, currency);
         const depositData = [dayDeposits.headers].concat(dayDeposits.rows);
         if (depositData.length > 1) {
           const depositHeaders = depositData[0];
@@ -425,7 +472,7 @@ function getSalesSummaryByDate(params) {
     try {
       const missedSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.MISSED_ORDERS);
       if (missedSheet) {
-        const dayMissed = readRowsForDay_(missedSheet, /timestamp|date/i, targetStartOfDay, targetEndOfDay);
+        const dayMissed = reader.read(missedSheet, /timestamp|date/i, targetStartOfDay, targetEndOfDay, currency);
         const missedData = [dayMissed.headers].concat(dayMissed.rows);
         if (missedData.length > 1) {
           const mHeaders = missedData[0];
@@ -458,7 +505,7 @@ function getSalesSummaryByDate(params) {
     try {
       const expenseSheet = getGlobalSpreadsheet().getSheetByName(SHEETS.EXPENSES);
       if (expenseSheet) {
-        const dayExpenses = readRowsForDay_(expenseSheet, /date|timestamp/i, targetStartOfDay, targetEndOfDay);
+        const dayExpenses = reader.read(expenseSheet, /date|timestamp/i, targetStartOfDay, targetEndOfDay, currency);
         const expenseData = [dayExpenses.headers].concat(dayExpenses.rows);
         if (expenseData.length > 1) {
           const expHeaders = expenseData[0];
@@ -510,7 +557,7 @@ function getSalesSummaryByDate(params) {
     // daily cash warehouse (never a scan of the Purchases sheet). null = unavailable.
     let cash = null;
     try {
-      cash = ReportingWorker.cashForDay(actualUserOutlet, dateKey);
+      cash = ReportingWorker.cashForDay(actualUserOutlet, dateKey, currency, synced);
     } catch (cashError) {
       Logger.log('getSalesSummaryByDate cash: ' + cashError);
     }
@@ -657,8 +704,8 @@ function buildSalesByPaymentMethodBreakdown_(options) {
   };
 }
 
-/** All-time/outlet-filtered sheet data → payment breakdown (Cash Management, etc.). */
-function computeSalesPaymentBreakdownFromSheetData_(salesData, depositData) {
+/** All-time/outlet-filtered sheet data in one currency → payment breakdown (Cash Management, etc.). */
+function computeSalesPaymentBreakdownFromSheetData_(salesData, depositData, currency) {
   var configMap = typeof loadPaymentMethodConfigMap_ === 'function' ? loadPaymentMethodConfigMap_() : {};
   var totalSales = 0;
   var ordersPaymentTotals = {};
@@ -676,7 +723,8 @@ function computeSalesPaymentBreakdownFromSheetData_(salesData, depositData) {
       var qty = qtyIdx >= 0 ? (Number(row[qtyIdx]) || 0) : 0;
       var price = priceIdx >= 0 ? (Number(row[priceIdx]) || 0) : 0;
       var total = totalIdx >= 0 ? (Number(row[totalIdx]) || 0) : 0;
-      var salesAmount = qty * price > 0 ? qty * price : total;
+      var calculated = moneyLineTotal_(qty, price, currency);
+      var salesAmount = calculated > 0 ? calculated : total;
       if (salesAmount <= 0) return;
       totalSales += salesAmount;
 
@@ -814,6 +862,7 @@ function getOrderLinesByDate(params) {
     var targetStartOfDay = Utilities.parseDate(dateKey + ' 00:00:00', appTz, 'yyyy-MM-dd HH:mm:ss');
     var targetEndOfDay = Utilities.parseDate(dateKey + ' 23:59:59', appTz, 'yyyy-MM-dd HH:mm:ss');
     var lines = [];
+    var currencyIdx = currencyColIndex_(headers);
 
     var dayOrders = readRowsForDay_(sheet, /timestamp|date|tanggal|waktu|time/i, targetStartOfDay, targetEndOfDay);
     var dayRows = dayOrders.rows;
@@ -840,7 +889,9 @@ function getOrderLinesByDate(params) {
       var itemName = row[productIdx];
       if (!itemName || !qty) continue;
 
-      var lineTotal = (qty * price) > 0 ? qty * price : total;
+      var currency = rowCurrency_(row, currencyIdx);
+      var calculated = moneyLineTotal_(qty, price, currency);
+      var lineTotal = calculated > 0 ? calculated : total;
 
       lines.push({
         rowIndex: i + 1,
@@ -851,6 +902,7 @@ function getOrderLinesByDate(params) {
         qty: qty,
         price: price,
         lineTotal: lineTotal,
+        currency: currency,
         payment: paymentIdx >= 0 ? String(row[paymentIdx] || '') : '',
         username: usernameIdx >= 0 ? String(row[usernameIdx] || '') : '',
         outlet: outletIdx >= 0 ? String(row[outletIdx] || '') : ''

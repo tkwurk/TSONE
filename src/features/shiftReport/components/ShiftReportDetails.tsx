@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { Badge, Button, DataTable, Stats } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import { currencyOf } from '@/lib/currency'
 import { fmtDateTime } from '@/lib/dates'
 import { openWhatsAppWithMessage } from '@/lib/whatsapp'
-import type { ShiftKitchenMismatch, ShiftReportSummary } from '../api'
+import { cashOf, type ShiftKitchenMismatch, type ShiftReportSummary } from '../api'
 
 type KitchenRow = ShiftKitchenMismatch & Record<string, unknown>
 
@@ -23,6 +24,10 @@ export function ShiftReportDetails({
   const signed = (n: number) => `${n > 0 ? '+' : ''}${fmtNum(n)}`
   const kitchenRows = (report.kitchenDetails ?? report.kitchenMismatches) as KitchenRow[]
 
+  const cash = cashOf(report)
+  /** " (USD)" after a label when more than one currency was counted. */
+  const inCode = (currency: string) => (cash.length > 1 ? ` (${currencyOf(currency).code})` : '')
+
   /** Handover statement: cash handed over to whom, then every kitchen count confirmed. */
   const handoverText = () => {
     const fill = (key: string, vars: Record<string, string>) =>
@@ -31,9 +36,11 @@ export function ShiftReportDetails({
       `📋 *${t('shift.waTitle')} – ${report.outlet}*`,
       `🕒 ${fmtDateTime(report.submittedAt)} · ${t('shift.businessDate')} ${report.businessDate}`,
       '',
-      `✅ ${fill('shift.waCash', { from: `*${report.submittedBy}*`, amount: `*${fmtMoney(report.countedCash)}*`, to: `*${report.handedTo}*` })}`,
-      `${t('shift.expectedCash')}: ${fmtMoney(report.expectedCash)}`,
-      `${t('shift.variance')}: ${fmtMoney(report.cashVariance)}`,
+      `✅ ${fill('shift.waCash', { from: `*${report.submittedBy}*`, amount: `*${cash.map((c) => fmtMoney(c.countedCash, c.currency)).join(' + ')}*`, to: `*${report.handedTo}*` })}`,
+      ...cash.flatMap((c) => [
+        `${t('shift.expectedCash')}${inCode(c.currency)}: ${fmtMoney(c.expectedCash, c.currency)}`,
+        `${t('shift.variance')}${inCode(c.currency)}: ${fmtMoney(c.cashVariance, c.currency)}`,
+      ]),
       '',
     ]
     if (kitchenRows.length) {
@@ -58,9 +65,15 @@ export function ShiftReportDetails({
       </p>
       <Stats
         items={[
-          { label: t('shift.expectedCash'), value: fmtMoney(report.expectedCash) },
-          { label: t('shift.countedCash'), value: fmtMoney(report.countedCash) },
-          { label: t('shift.variance'), value: fmtMoney(report.cashVariance), tone: report.cashVariance === 0 ? 'ok' : 'bad' },
+          ...cash.flatMap((c) => [
+            { label: t('shift.expectedCash') + inCode(c.currency), value: fmtMoney(c.expectedCash, c.currency) },
+            { label: t('shift.countedCash') + inCode(c.currency), value: fmtMoney(c.countedCash, c.currency) },
+            {
+              label: t('shift.variance') + inCode(c.currency),
+              value: fmtMoney(c.cashVariance, c.currency),
+              tone: c.cashVariance === 0 ? ('ok' as const) : ('bad' as const),
+            },
+          ]),
           { label: t('shift.handedTo'), value: report.handedTo },
         ]}
       />

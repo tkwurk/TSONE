@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { currencyOf, sumByCurrency, type CurrencyTotal } from '@/lib/currency'
 import { addDays, fmtTimeOnly, localDate } from '@/lib/dates'
 import type { AuthContext } from '@/services/api'
 import { Button, CsvExportButton, DataTable, Field, FormRow, Notice, Panel, Select, Stats, SubTabs, TextInput } from '@/components/ui'
@@ -18,7 +19,7 @@ const switchable = (m: PaymentMethod) => !/^(cash|tunai|partial|split|free)$/i.t
 
 /** Daily sales — mirrors ui_showSalesSummary.html / ui_index.html (getSalesSummaryByDate + getOrderLinesByDate). */
 export function SalesReportPanel({ auth }: { auth: AuthContext }) {
-  const { t, fmtMoney, fmtNum } = useI18n()
+  const { t, fmtMoney, fmtTotals, fmtNum } = useI18n()
   const productsRef = useRef<HTMLDivElement>(null)
   const [date, setDate] = useState(today)
   const [view, setView] = useState<View>('products')
@@ -32,6 +33,8 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
   const [changeTo, setChangeTo] = useState('')
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null)
+  /** The day once per currency, the main currency first. Amounts are never added across them. */
+  const perCurrency = useMemo(() => (summary ? [summary, ...(summary.currencies ?? [])] : []), [summary])
   const isToday = date === today()
   const orderLines = selected ? lines.filter((l) => baseOrder(l.orderNumber) === baseOrder(selected.orderNumber)) : []
   const orderTotal = orderLines.reduce((sum, l) => sum + (Number(l.lineTotal ?? l.total) || 0), 0)
@@ -64,8 +67,8 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
       const r = await changeOrderPayment(auth, selected, changeTo)
       const fill = (key: string, vars: Record<string, string>) =>
         Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), t(key))
-      let text = fill('sales.paymentChanged', { order: r.orderNumber, lines: String(r.lines), total: fmtMoney(r.total), method: r.method })
-      if (r.deposited > 0) text += ' ' + fill('sales.depositAdded', { method: r.method, amount: fmtMoney(r.deposited) })
+      let text = fill('sales.paymentChanged', { order: r.orderNumber, lines: String(r.lines), total: fmtMoney(r.total, r.currency), method: r.method })
+      if (r.deposited > 0) text += ' ' + fill('sales.depositAdded', { method: r.method, amount: fmtMoney(r.deposited, r.currency) })
       setMsg({ tone: 'info', text })
       setSelected(null)
       load()
@@ -91,44 +94,56 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
   }, [load])
 
   const products = useMemo(() => {
-    const s = summary?.summary ?? {}
-    const rows: { name: string; qty: number; total: number; category: string }[] = []
-    for (const [category, items] of Object.entries(s)) {
-      if (!items || typeof items !== 'object') continue
-      for (const [key, rec] of Object.entries(items)) {
-        const name =
-          rec?.itemName || (key.includes('_') ? key.split('_').slice(1).join('_').replace(/_/g, ' ') : key)
-        rows.push({ name, qty: Number(rec?.qty) || 0, total: Number(rec?.sales) || 0, category })
+    const rows: { name: string; qty: number; total: number; category: string; currency: string }[] = []
+    for (const s of perCurrency) {
+      for (const [category, items] of Object.entries(s.summary ?? {})) {
+        if (!items || typeof items !== 'object') continue
+        for (const [key, rec] of Object.entries(items)) {
+          const name =
+            rec?.itemName || (key.includes('_') ? key.split('_').slice(1).join('_').replace(/_/g, ' ') : key)
+          rows.push({ name, qty: Number(rec?.qty) || 0, total: Number(rec?.sales) || 0, category, currency: s.currency ?? '' })
+        }
       }
     }
-    return rows.sort((a, b) => b.total - a.total)
-  }, [summary])
+    return rows.sort((a, b) => a.currency.localeCompare(b.currency) || b.total - a.total)
+  }, [perCurrency])
 
-  /** Display grouping only — categories by sales desc, products by sales desc. */
+  /** Display grouping only — categories and products by sales desc, main-currency sales first. */
   const categoryGroups = useMemo(() => {
     const q = productSearch.trim().toLowerCase()
     const visible = q
       ? products.filter((p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
       : products
-    const groups = new Map<string, { category: string; rows: typeof visible; qty: number; total: number }>()
+    const groups = new Map<string, { category: string; rows: typeof visible; qty: number; totals: CurrencyTotal[] }>()
     for (const row of visible) {
       const category = row.category || t('stock.uncategorized')
       let group = groups.get(category)
-      if (!group) groups.set(category, (group = { category, rows: [], qty: 0, total: 0 }))
+      if (!group) groups.set(category, (group = { category, rows: [], qty: 0, totals: [] }))
       group.rows.push(row)
       group.qty += row.qty
-      group.total += row.total
     }
-    return Array.from(groups.values()).sort((a, b) => b.total - a.total)
+    const list = Array.from(groups.values())
+    for (const g of list) g.totals = sumByCurrency(g.rows, (r) => r.total, (r) => r.currency)
+    const first = (g: { totals: CurrencyTotal[] }) => g.totals[0]
+    return list.sort((a, b) => first(a).currency.localeCompare(first(b).currency) || first(b).total - first(a).total)
   }, [products, productSearch, t])
 
   const shift = (days: number) => setDate(addDays(date, days))
 
-  const figures = useMemo(() => (summary ? salesKeyFigures(summary, t, fmtMoney, fmtNum) : []), [summary, t, fmtMoney, fmtNum])
+  const figureGroups = useMemo(
+    () =>
+      perCurrency.map((s) => ({
+        code: currencyOf(s.currency).code,
+        cash: s.cash,
+        figures: salesKeyFigures(s, t, (n) => fmtMoney(n, s.currency), fmtNum),
+        money: (n: number) => fmtMoney(n, s.currency),
+      })),
+    [perCurrency, t, fmtMoney, fmtNum],
+  )
 
   const handleShareWhatsApp = () => {
     if (!summary) return
-    openWhatsAppWithMessage(formatSalesReportForWhatsApp(date, figures, auth.outlet))
+    openWhatsAppWithMessage(formatSalesReportForWhatsApp(date, figureGroups, auth.outlet))
   }
 
   return (
@@ -151,18 +166,22 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
       </FormRow>
       {error && <Notice tone="error">{error}</Notice>}
 
-      {summary && (
-        <Stats items={figures} />
-      )}
-      {summary?.cash && (
-        <p className="muted">
-          Cash In Hand = {t('shift.cashSales')} {fmtMoney(summary.cash.cashSales)}
-          {' − '}{t('shift.cashExpenses')} {fmtMoney(summary.cash.cashExpenses)}
-          {' − '}{t('shift.cashPurchases')} {fmtMoney(summary.cash.cashPurchases)}
-          {' − '}{t('shift.cashDeposits')} {fmtMoney(summary.cash.cashDeposits)}
-          {summary.cash.stale ? ` · ${t('cashDaily.stale')}` : ''}
-        </p>
-      )}
+      {figureGroups.map(({ code, cash, figures, money }) => (
+        <section key={code} aria-label={code}>
+          {figureGroups.length > 1 && <h3>{code}</h3>}
+          <Stats items={figures} />
+          {cash && (
+            <p className="muted">
+              Cash In Hand = {t('shift.cashSales')} {money(cash.cashSales)}
+              {' − '}{t('shift.cashExpenses')} {money(cash.cashExpenses)}
+              {' − '}{t('shift.cashPurchases')} {money(cash.cashPurchases)}
+              {' − '}{t('shift.cashDeposits')} {money(cash.cashDeposits)}
+              {cash.cashExchanged ? ` + ${t('exch.netShort')} ${money(cash.cashExchanged)}` : ''}
+              {cash.stale ? ` · ${t('cashDaily.stale')}` : ''}
+            </p>
+          )}
+        </section>
+      ))}
 
       <SubTabs
         tabs={[
@@ -203,14 +222,14 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
                       <tr>
                         <td colSpan={3} className="table-group-header" data-csv={group.category}>
                           {group.category}
-                          <span className="table-group-sub"> — {fmtMoney(group.total)} · {fmtNum(group.qty)}</span>
+                          <span className="table-group-sub"> — {fmtTotals(group.totals)} · {fmtNum(group.qty)}</span>
                         </td>
                       </tr>
                       {group.rows.map((r) => (
-                        <tr key={`${group.category}:${r.name}`}>
+                        <tr key={`${group.category}:${r.currency}:${r.name}`}>
                           <td>{r.name}</td>
                           <td style={{ textAlign: 'right' }}>{fmtNum(r.qty)}</td>
-                          <td style={{ textAlign: 'right' }}>{fmtMoney(r.total)}</td>
+                          <td style={{ textAlign: 'right' }}>{fmtMoney(r.total, r.currency)}</td>
                         </tr>
                       ))}
                     </Fragment>
@@ -229,13 +248,13 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
           <p>
             <strong>{t('sales.order')} {baseOrder(selected.orderNumber)}</strong>
             {' · '}{fmtTimeOnly(selected.timestamp ?? selected.time)}
-            {' · '}{fmtMoney(orderTotal)}
+            {' · '}{fmtMoney(orderTotal, selected.currency)}
             {' · '}{t('checkout.payment')}: <strong>{selected.payment}</strong>
           </p>
           <ul className="sales-payment-editor__lines">
             {orderLines.map((l) => (
               <li key={String(l.rowIndex ?? l.orderNumber)}>
-                {fmtNum(Number(l.qty) || 0)} × {String(l.productName ?? l.product ?? l.name ?? '')} — {fmtMoney(Number(l.lineTotal ?? l.total) || 0)}
+                {fmtNum(Number(l.qty) || 0)} × {String(l.productName ?? l.product ?? l.name ?? '')} — {fmtMoney(Number(l.lineTotal ?? l.total) || 0, l.currency)}
               </li>
             ))}
           </ul>
@@ -298,7 +317,7 @@ export function SalesReportPanel({ auth }: { auth: AuthContext }) {
               align: 'right',
               sortable: true,
               sortValue: (r) => Number(r.lineTotal ?? r.total) || 0,
-              render: (r) => fmtMoney(Number(r.lineTotal ?? r.total) || 0),
+              render: (r) => fmtMoney(Number(r.lineTotal ?? r.total) || 0, (r as OrderLine).currency),
             },
             { key: 'payment', label: t('checkout.payment'), sortable: true },
             { key: 'username', label: t('kitchen.by'), sortable: true },

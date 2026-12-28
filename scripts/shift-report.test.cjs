@@ -9,7 +9,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x))
 
 const src = (file) => readFileSync(path.join(__dirname, '..', 'apps-script-source', file), 'utf8')
 
-function setup({ tabs = ['shiftReport'], cash = 250000 } = {}) {
+function setup({ tabs = ['shiftReport'], cash = 250000, otherCash = [] } = {}) {
   const appended = []
   const cache = {}
   const people = [
@@ -34,7 +34,7 @@ function setup({ tabs = ['shiftReport'], cash = 250000 } = {}) {
     canonicalOutletKey_: (o) => String(o || '').trim().toUpperCase(),
     getBusinessDateKey: () => '2026-11-24',
     // Today's cash in the drawer, per outlet (Reporting Worker, Daily Cash warehouse).
-    ReportingWorker: { cashInDrawer: (outlet) => ({ expected: outlet === 'TS5' ? cash : 0, cashSales: cash, cashExpenses: 0, cashPurchases: 0, cashDeposits: 0 }) },
+    ReportingWorker: { otherCashInDrawer: () => otherCash, cashInDrawer: (outlet) => ({ expected: outlet === 'TS5' ? cash : 0, cashSales: cash, cashExpenses: 0, cashPurchases: 0, cashDeposits: 0 }) },
     getCookingProductsFromSheet: () => [{ productCode: 'AYAM' }, { productCode: 'NASI' }],
     _buildCookingStockSummary: () => [
       { productCode: 'AYAM', name: 'Ayam goreng', cookedToday: 20, soldToday: 14, remaining: 6 },
@@ -44,11 +44,14 @@ function setup({ tabs = ['shiftReport'], cash = 250000 } = {}) {
     getIdempotentResult_: (k) => (cache[k] ? JSON.parse(cache[k]) : null),
     Repo: {
       ensureTable() {},
+      ensureColumn() {},
       readRows: (c) => (c === 'PEOPLE' ? people : appended.slice()),
       readRowsFromEnd: () => ({ rows: appended.slice() }),
       appendObjects: (c, o) => { assert.equal(c, 'SHIFT_REPORTS'); appended.push(o) },
     },
   })
+  vm.runInContext(src('currency.gs'), ctx, { filename: 'currency.gs' })
+  Object.assign(ctx, { outletCurrency_: () => ({ code: 'IDR', decimals: 0, defined: true }), extraCurrenciesOn_: () => false }) // a rupiah outlet
   vm.runInContext(src('shiftWorker.gs'), ctx, { filename: 'shiftWorker.gs' })
   return { W: ctx.ShiftWorker, appended }
 }
@@ -86,6 +89,20 @@ test('submit stores server-computed variance and kitchen differences', () => {
   assert.equal(appended.length, 1)
   assert.equal(appended[0]['Expected Cash'], 250000)
   assert.equal(appended[0]['Kitchen Mismatches'], 1)
+})
+
+test('other currencies are counted apart: required when they moved today, optional otherwise', () => {
+  const usd = { currency: 'USD', expected: 12.55, active: true }
+  const sgd = { currency: 'SGD', expected: 0, active: false }
+  const { W, appended } = setup({ otherCash: [usd, sgd] })
+  assert.equal(W.submitShiftReport(good(), {}).code, 'SHIFT_BAD_CASH')
+  assert.equal(W.submitShiftReport(good({ otherCash: [{ currency: 'USD', countedCash: -1 }] }), {}).code, 'SHIFT_BAD_CASH')
+  assert.equal(W.submitShiftReport(good({ otherCash: [{ currency: 'USD', countedCash: 1 }, { currency: 'EUR', countedCash: 1 }] }), {}).code, 'SHIFT_BAD_CASH')
+  assert.equal(appended.length, 0)
+  const r = W.submitShiftReport(good({ otherCash: [{ currency: 'USD', countedCash: 12.5, expectedCash: 12.5 }] }), {})
+  assert.equal(r.data.cashVariance, -10000)
+  assert.deepEqual(plain(r.data.otherCash), [{ currency: 'USD', expectedCash: 12.55, countedCash: 12.5, cashVariance: -0.05 }])
+  assert.deepEqual(plain(W.getShiftHistory({ _authContext: auth, startDate: '2026-11-24', endDate: '2026-11-24' }, {}).data.rows[0].otherCash), plain(r.data.otherCash))
 })
 
 test('client cannot set expected cash or skip a kitchen item', () => {
